@@ -1,0 +1,176 @@
+import 'package:flutter/material.dart';
+
+import 'main.dart' show PageList;
+
+class LessonStep {
+  const LessonStep(this.page, this.target, this.instruction);
+  final String page;
+  final String target;
+  final String instruction;
+}
+
+class Lesson {
+  const Lesson(this.title, this.steps);
+  final String title;
+  final List<LessonStep> steps;
+}
+
+const lessons = [
+  Lesson('Working with the clock', [
+    LessonStep(
+      'Home',
+      'clock',
+      'This is today’s time. Tap Clock In when you begin work. Try it now.',
+    ),
+    LessonStep(
+      'Home',
+      'clock',
+      'Watch the session timer. Tap Clock Out to save your work.',
+    ),
+    LessonStep(
+      'Home',
+      'summary',
+      'Add an optional work summary, save it, or skip it.',
+    ),
+  ]),
+  Lesson('Forgotten work, corrections and notes', [
+    LessonStep(
+      'Home',
+      'forgotten',
+      'Open Add forgotten work. Enter when you worked, or enter the duration and choose whether it was already counted.',
+    ),
+    LessonStep(
+      'History',
+      'history_records',
+      'Tap a saved entry. Open Edit notes to add a note, or Correct this entry to fix the time.',
+    ),
+  ]),
+];
+
+List<LessonStep> stepsFor(String? title) => [
+  for (final lesson in lessons)
+    if (title == null || lesson.title == title) ...lesson.steps,
+];
+
+class Guidance extends InheritedWidget {
+  const Guidance({super.key, required this.target, required super.child});
+  final String? target;
+  static String? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<Guidance>()?.target;
+  @override
+  bool updateShouldNotify(Guidance oldWidget) => target != oldWidget.target;
+}
+
+class GuidedTarget extends StatelessWidget {
+  const GuidedTarget(this.target, {super.key, required this.child});
+  final String target;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    if (Guidance.of(context) != target) return child;
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.tertiaryContainer,
+        border: Border.all(color: colors.tertiary, width: 3),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Padding(padding: const EdgeInsets.all(5), child: child),
+    );
+  }
+}
+
+class LearningCenter extends StatelessWidget {
+  const LearningCenter({
+    super.key,
+    required this.launch,
+    required this.practice,
+  });
+  final Future<void> Function(String? lesson, bool restart) launch;
+  final Future<void> Function() practice;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Help and learning')),
+    body: PageList(
+      children: [
+        const Text(
+          'Follow a short lesson using the real app controls. Practice has its own records, so you can try things freely.',
+        ),
+        FilledButton(
+          onPressed: () => launch(null, false),
+          child: const Text('Start or resume tour'),
+        ),
+        OutlinedButton(
+          onPressed: () => launch(null, true),
+          child: const Text('Restart Tour'),
+        ),
+        OutlinedButton(
+          onPressed: practice,
+          child: const Text('Open practice without a lesson'),
+        ),
+        Text(
+          'Practice a feature',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        for (final lesson in lessons)
+          Card(
+            child: ListTile(
+              title: Text(lesson.title),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => launch(lesson.title, true),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class LessonControls extends StatelessWidget {
+  const LessonControls({
+    super.key,
+    required this.step,
+    required this.number,
+    required this.total,
+    required this.back,
+    required this.next,
+    required this.skip,
+    required this.exit,
+  });
+  final LessonStep step;
+  final int number;
+  final int total;
+  final VoidCallback? back;
+  final VoidCallback next;
+  final VoidCallback skip;
+  final VoidCallback exit;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.tertiaryContainer,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Practice lesson • $number of $total',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          Text(step.instruction),
+          Wrap(
+            spacing: 4,
+            children: [
+              TextButton(onPressed: back, child: const Text('Back')),
+              FilledButton.tonal(
+                onPressed: next,
+                child: Text(number == total ? 'Finish' : 'Next'),
+              ),
+              TextButton(onPressed: skip, child: const Text('Skip')),
+              TextButton(onPressed: exit, child: const Text('Exit')),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}

@@ -24,7 +24,7 @@ void main() {
       await directory.delete(recursive: true);
     });
     Future<void> settle() async {
-      for (var i = 0; i < 15; i++) {
+      for (var i = 0; i < 25; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
@@ -51,9 +51,11 @@ void main() {
     await tester.pumpWidget(Timeclock(open: (_) async => store!));
     await settle();
     expect(find.text('Your pay schedule'), findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Back'));
+    final back = find.widgetWithText(OutlinedButton, 'Back');
+    await tester.ensureVisible(back);
+    await tester.tap(back);
     await settle();
-    expect(find.text('Rachael'), findsOneWidget);
+    expect(tester.widget<TextFormField>(find.byKey(const ValueKey('employee'))).initialValue, 'Rachael');
     await tap('Continue');
     await tap('Continue');
     await tap('Continue');

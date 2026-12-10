@@ -53,7 +53,7 @@ class Store {
   final Database db;
   final bool practice;
   static const id = Uuid();
-  static const schemaVersion = 1;
+  static const schemaVersion = 2;
 
   static Future<Store> open({
     required bool practice,
@@ -86,7 +86,21 @@ class Store {
         await db.execute(sql);
       }
     }
+    if (from < 2 && to >= 2) {
+      for (final sql in schemaV2) {
+        await db.execute(sql);
+      }
+    }
   }
+
+  static const schemaV2 = [
+    "ALTER TABLE work ADD COLUMN start_note TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE work ADD COLUMN end_note TEXT NOT NULL DEFAULT ''",
+    'ALTER TABLE work ADD COLUMN end_zone TEXT',
+    'ALTER TABLE work ADD COLUMN boot_count INTEGER',
+    'ALTER TABLE work ADD COLUMN boot_elapsed INTEGER',
+    'CREATE TABLE descriptions (id TEXT PRIMARY KEY, description TEXT NOT NULL COLLATE NOCASE UNIQUE)',
+  ];
 
   static const schemaV1 = [
     'CREATE TABLE preferences (id INTEGER PRIMARY KEY CHECK(id = 1), payload TEXT NOT NULL)',

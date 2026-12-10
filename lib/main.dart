@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import 'calendar.dart';
+import 'guidance.dart';
 import 'store.dart';
+import 'work_ui.dart';
 
-const version = '0.1.0';
+const version = '0.2.0';
 const destinations = ['Home', 'History', 'Reports', 'Settings'];
 const weekdayNames = [
   'Monday',
@@ -117,10 +118,11 @@ class _TimeclockState extends State<Timeclock> {
               store: store,
               settings: value,
               save: save,
-              openPractice: () async {
+              openPractice: (lesson, restart) async {
                 final practice = _practice ??= await _open(true);
                 if (!context.mounted) return;
                 final trial = await practice.preferences(DateTime.now());
+                final saved = await practice.learningValue('tour');
                 if (!context.mounted) return;
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -128,6 +130,12 @@ class _TimeclockState extends State<Timeclock> {
                       store: practice,
                       settings: trial,
                       save: practice.savePreferences,
+                      lesson: lesson,
+                      lessonIndex: lesson == 'none'
+                          ? -1
+                          : (restart || lesson != null
+                                ? 0
+                                : (int.tryParse(saved ?? '') ?? 0)),
                     ),
                   ),
                 );
@@ -147,18 +155,59 @@ class Workspace extends StatefulWidget {
     required this.settings,
     required this.save,
     this.openPractice,
+    this.lesson,
+    this.lessonIndex = -1,
   });
   final Store store;
   final Preferences settings;
   final Future<void> Function(Preferences) save;
-  final Future<void> Function()? openPractice;
+  final Future<void> Function(String?, bool)? openPractice;
+  final String? lesson;
+  final int lessonIndex;
 
   @override
   State<Workspace> createState() => _WorkspaceState();
 }
 
 class _WorkspaceState extends State<Workspace> {
-  int page = 0;
+  late final steps = stepsFor(widget.lesson);
+  late int lessonIndex =
+      widget.lessonIndex >= 0 && widget.lessonIndex < steps.length
+      ? widget.lessonIndex
+      : -1;
+  late int page = lessonIndex < 0
+      ? 0
+      : destinations.indexOf(steps[lessonIndex].page);
+  bool advancing = false;
+
+  Future<void> advance(int index) async {
+    if (advancing) return;
+    final next = index >= steps.length ? -1 : index;
+    setState(() => advancing = true);
+    try {
+      if (widget.lesson == null) {
+        await widget.store.saveLearning('tour', next < 0 ? '0' : '$next');
+      }
+      if (mounted) {
+        setState(() {
+          lessonIndex = next;
+          if (next >= 0) page = destinations.indexOf(steps[next].page);
+        });
+      }
+    } finally {
+      if (mounted) setState(() => advancing = false);
+    }
+  }
+
+  void learn(BuildContext context) => Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => LearningCenter(
+        launch: widget.openPractice!,
+        practice: () => widget.openPractice!('none', false),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -166,7 +215,11 @@ class _WorkspaceState extends State<Workspace> {
       title: Text(destinations[page]),
       actions: [
         TextButton.icon(
-          onPressed: () => showHelp(context, destinations[page]),
+          onPressed: () => showHelp(
+            context,
+            destinations[page],
+            learn: widget.openPractice == null ? null : () => learn(context),
+          ),
           icon: const Icon(Icons.help_outline),
           label: const Text('Help'),
         ),
@@ -186,23 +239,38 @@ class _WorkspaceState extends State<Workspace> {
               ),
             ),
           ),
+        if (lessonIndex >= 0)
+          LessonControls(
+            step: steps[lessonIndex],
+            number: lessonIndex + 1,
+            total: steps.length,
+            back: lessonIndex == 0 ? null : () => advance(lessonIndex - 1),
+            next: () => advance(lessonIndex + 1),
+            skip: () => advance(lessonIndex + 1),
+            exit: () => Navigator.pop(context),
+          ),
         Expanded(
-          child: switch (page) {
-            0 => _home(context),
-            1 => const PageList(
-              children: [Text('Your work history will appear here.')],
-            ),
-            2 => PageList(
-              children: [
-                const Text('Current pay period'),
-                Text(
-                  '${dayLabel(periodStart(DateTime.now(), widget.settings.anchor))} – '
-                  '${dayLabel(daysAfter(periodStart(DateTime.now(), widget.settings.anchor), 13))}',
-                ),
-              ],
-            ),
-            _ => _settingsPage(context),
-          },
+          child: Guidance(
+            target: lessonIndex < 0 ? null : steps[lessonIndex].target,
+            child: switch (page) {
+              0 => WorkHome(
+                store: widget.store,
+                settings: widget.settings,
+                openReports: () => setState(() => page = 2),
+              ),
+              1 => WorkHistory(store: widget.store),
+              2 => PageList(
+                children: [
+                  const Text('Current pay period'),
+                  Text(
+                    '${dayLabel(periodStart(DateTime.now(), widget.settings.anchor))} – '
+                    '${dayLabel(daysAfter(periodStart(DateTime.now(), widget.settings.anchor), 13))}',
+                  ),
+                ],
+              ),
+              _ => _settingsPage(context),
+            },
+          ),
         ),
       ],
     ),
@@ -222,28 +290,6 @@ class _WorkspaceState extends State<Workspace> {
         ),
       ],
     ),
-  );
-
-  Widget _home(BuildContext context) => PageList(
-    children: [
-      Text(
-        DateFormat('EEEE, MMMM d').format(DateTime.now()),
-        style: Theme.of(context).textTheme.headlineSmall,
-      ),
-      const Card(
-        child: ListTile(
-          title: Text('Today’s working time'),
-          subtitle: Text('Clocked out'),
-          trailing: Text('0 h 00 m'),
-        ),
-      ),
-      const Card(
-        child: ListTile(
-          title: Text('This pay period'),
-          subtitle: Text('0 h 00 m • 0.0 miles'),
-        ),
-      ),
-    ],
   );
 
   Widget _settingsPage(BuildContext context) => PageList(
@@ -272,10 +318,20 @@ class _WorkspaceState extends State<Workspace> {
         ),
       if (widget.openPractice != null)
         OutlinedButton.icon(
-          onPressed: widget.openPractice,
+          onPressed: () => learn(context),
           icon: const Icon(Icons.school_outlined),
-          label: const Text('Open practice mode'),
+          label: const Text('Help and learning'),
         ),
+      OutlinedButton.icon(
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => SavedDescriptions(store: widget.store),
+          ),
+        ),
+        icon: const Icon(Icons.notes),
+        label: const Text('Saved work descriptions'),
+      ),
       Text('Version $version'),
     ],
   );
@@ -303,21 +359,32 @@ class PageList extends StatelessWidget {
 
 Future<void> showHelp(
   BuildContext context,
-  String screen,
-) => showModalBottomSheet<void>(
+  String screen, {
+  VoidCallback? learn,
+}) => showModalBottomSheet<void>(
   context: context,
   showDragHandle: true,
   builder: (context) => PageList(
     children: [
       Text('$screen help', style: Theme.of(context).textTheme.titleLarge),
       Text(switch (screen) {
-        'Home' => 'See today’s work and your current pay period.',
-        'History' => 'Use History to find work you recorded on an earlier day.',
+        'Home' =>
+          'Tap Clock In when you start and Clock Out when you finish. Your clock keeps running if you close the app. Add forgotten work here or review a note in History.',
+        'History' =>
+          'Choose a date and tap an entry to edit its notes or correct the time. Work with start and end times that overlap is counted once.',
         'Reports' =>
           'Check the two-week dates that apply to your current report.',
         _ =>
           'Edit your name, pay schedule and preferences here. Open practice mode to learn using separate records.',
       }),
+      if (learn != null)
+        OutlinedButton(
+          onPressed: () {
+            Navigator.pop(context);
+            learn();
+          },
+          child: const Text('Help and learning'),
+        ),
       FilledButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('Done'),
