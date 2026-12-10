@@ -4,13 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'calendar.dart';
+import 'dashboard.dart';
 import 'activities.dart';
 import 'activity_ui.dart';
 import 'guidance.dart';
 import 'main.dart' show PageList;
 import 'mileage.dart';
 import 'mileage_ui.dart';
-import 'review_day.dart';
 import 'store.dart';
 import 'work.dart';
 
@@ -126,10 +126,14 @@ class WorkHome extends StatefulWidget {
     required this.store,
     required this.settings,
     required this.openReports,
+    required this.openSchedule,
+    required this.openTimesheet,
   });
   final Store store;
   final Preferences settings;
   final VoidCallback openReports;
+  final VoidCallback openSchedule;
+  final VoidCallback openTimesheet;
 
   @override
   State<WorkHome> createState() => WorkHomeState();
@@ -137,7 +141,11 @@ class WorkHome extends StatefulWidget {
 
 class WorkHomeState extends State<WorkHome> {
   late Future<List<RowData>> records = widget.store.workRecords();
-  late Future<List<RowData>> trips = widget.store.mileageRecords();
+  DateTime loadedDay = civil(DateTime.now());
+  late Future<DashboardData> dashboard = DashboardData.load(
+    widget.store,
+    loadedDay,
+  );
   late final Timer tick;
   RowData? lastClockOut;
   String summary = '';
@@ -146,7 +154,14 @@ class WorkHomeState extends State<WorkHome> {
   @override
   void initState() {
     super.initState();
-    tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      final day = civil(DateTime.now());
+      if (day != loadedDay) {
+        refresh();
+      } else {
+        setState(() {});
+      }
+    });
   }
 
   @override
@@ -155,10 +170,14 @@ class WorkHomeState extends State<WorkHome> {
     super.dispose();
   }
 
-  void refresh() => setState(() {
-    records = widget.store.workRecords();
-    trips = widget.store.mileageRecords();
-  });
+  void refresh() {
+    if (!mounted) return;
+    setState(() {
+      loadedDay = civil(DateTime.now());
+      records = widget.store.workRecords();
+      dashboard = DashboardData.load(widget.store, loadedDay);
+    });
+  }
 
   Future<void> toggle(bool active) async {
     setState(() => busy = true);
@@ -208,19 +227,16 @@ class WorkHomeState extends State<WorkHome> {
           ? 0
           : ((now - (active['start_at'] as int)) ~/ 1000).clamp(0, 864000000);
       final daily = calculate(rows, civil(local), 1, now).single;
-      final start = periodStart(local, widget.settings.anchor);
-      final period = calculate(
-        rows,
-        start,
-        14,
-        now,
-      ).fold(0, (sum, day) => sum + day.combined);
       final theme = Theme.of(context);
       return PageList(
         children: [
           Text(
-            DateFormat('EEEE, MMMM d').format(local),
+            'Hello, ${widget.settings.employee}',
             style: theme.textTheme.headlineSmall,
+          ),
+          Text(
+            DateFormat('EEEE, MMMM d').format(local),
+            style: theme.textTheme.bodyLarge,
           ),
           Card(
             color: theme.colorScheme.primaryContainer,
@@ -232,6 +248,9 @@ class WorkHomeState extends State<WorkHome> {
                   Text(
                     active == null ? 'Clocked out' : 'Clocked in',
                     style: theme.textTheme.titleMedium,
+                  ),
+                  Text(
+                    'Today: ${hours(daily.actual)} actual • ${hours(daily.estimated)} additional estimated',
                   ),
                   Text(
                     active == null ? hours(daily.combined) : liveLabel(elapsed),
@@ -321,19 +340,6 @@ class WorkHomeState extends State<WorkHome> {
               ],
             ),
           ],
-          if (daily.review > 0)
-            Text('${daily.review} entries today need review in History.'),
-          GuidedTarget(
-            'mileage',
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                await editMileage(context, widget.store, civil(local));
-                if (mounted) refresh();
-              },
-              icon: const Icon(Icons.directions_car_outlined),
-              label: const Text('Mileage'),
-            ),
-          ),
           QuickActivities(
             store: widget.store,
             day: civil(local),
@@ -341,16 +347,16 @@ class WorkHomeState extends State<WorkHome> {
               if (mounted) refresh();
             },
             clocked: active != null,
-          ),
-          GuidedTarget(
-            'review_day',
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                await reviewDay(context, widget.store, civil(local));
-                if (mounted) refresh();
-              },
-              icon: const Icon(Icons.checklist),
-              label: const Text('Review My Day'),
+            extra: GuidedTarget(
+              'mileage',
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  await editMileage(context, widget.store, civil(local));
+                  refresh();
+                },
+                icon: const Icon(Icons.directions_car_outlined),
+                label: const Text('Mileage'),
+              ),
             ),
           ),
           GuidedTarget(
@@ -366,20 +372,17 @@ class WorkHomeState extends State<WorkHome> {
               label: const Text('Add forgotten work'),
             ),
           ),
-          Card(
-            child: ListTile(
-              title: const Text('This pay period'),
-              subtitle: Text(
-                '${dayLabel(start)} – ${dayLabel(daysAfter(start, 13))}',
-              ),
-              trailing: FutureBuilder(
-                future: trips,
-                builder: (context, snapshot) => Text(
-                  '${hours(period)}\n${miles(mileageUnits(tripsBetween(snapshot.data ?? [], start, daysAfter(start, 13))))} miles',
-                ),
-              ),
-              onTap: widget.openReports,
-            ),
+          DashboardDetails(
+            store: widget.store,
+            settings: widget.settings,
+            day: civil(local),
+            work: rows,
+            now: now,
+            source: dashboard,
+            refresh: refresh,
+            openSchedule: widget.openSchedule,
+            openReports: widget.openReports,
+            openTimesheet: widget.openTimesheet,
           ),
         ],
       );
@@ -614,6 +617,39 @@ Future<bool> showRecord(BuildContext context, Store store, RowData row) async {
               },
               child: const Text('Edit notes'),
             ),
+            if (ongoing(record))
+              FilledButton.tonal(
+                onPressed: () async {
+                  try {
+                    final moment = await Moment.now();
+                    if (record['kind'] == 'clock') {
+                      if ((await store.activeClock())?['id'] != record['id']) {
+                        throw const FormatException(
+                          'This timer has already stopped.',
+                        );
+                      }
+                      await store.clockOut(moment);
+                    } else {
+                      if ((await store.activeTask())?['id'] != record['id']) {
+                        throw const FormatException(
+                          'This timer has already stopped.',
+                        );
+                      }
+                      await store.stopTask(moment);
+                    }
+                    changed = true;
+                    if (context.mounted) {
+                      Navigator.pop(context);
+                      feedback(context, 'Work timer stopped.');
+                    }
+                  } catch (error) {
+                    if (context.mounted) feedback(context, errorText(error));
+                  }
+                },
+                child: Text(
+                  record['kind'] == 'clock' ? 'Clock Out' : 'Stop task timer',
+                ),
+              ),
             if (!ongoing(record)) ...[
               FilledButton.tonal(
                 onPressed: () async {

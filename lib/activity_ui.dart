@@ -319,11 +319,13 @@ class QuickActivities extends StatelessWidget {
     required this.day,
     required this.refresh,
     this.clocked = false,
+    this.extra,
   });
   final Store store;
   final DateTime day;
   final VoidCallback refresh;
   final bool clocked;
+  final Widget? extra;
 
   Future<void> open(BuildContext context, String kind) async {
     if (await editCommunication(context, store, day, kind)) refresh();
@@ -404,11 +406,13 @@ class QuickActivities extends StatelessWidget {
         'task',
         child: OutlinedButton(
           onPressed: () async {
-            if (await openTasks(context, store, day)) refresh();
+            await openTasks(context, store, day);
+            refresh();
           },
           child: const Text('Other Work'),
         ),
       ),
+      if (extra != null) extra!,
     ],
   );
 }

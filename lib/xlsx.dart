@@ -1,0 +1,662 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+
+import 'calendar.dart';
+import 'mileage.dart';
+import 'report_data.dart';
+import 'store.dart';
+import 'work.dart';
+
+const _sheetNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const _relNs =
+    'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const _packageNs =
+    'http://schemas.openxmlformats.org/package/2006/relationships';
+const _xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+
+String _escape(String input) => input.runes
+    .where(
+      (rune) =>
+          rune == 9 ||
+          rune == 10 ||
+          rune == 13 ||
+          (rune >= 32 && rune != 0xfffe && rune != 0xffff),
+    )
+    .map(
+      (rune) => switch (rune) {
+        38 => '&amp;',
+        60 => '&lt;',
+        62 => '&gt;',
+        34 => '&quot;',
+        39 => '&apos;',
+        _ => String.fromCharCode(rune),
+      },
+    )
+    .join();
+
+enum ExcelFormat { text, date, duration, miles, clock, wrap, shortDate }
+
+enum RowStyle { plain, alternate, heading, subtotal, title, total }
+
+class ExcelValue {
+  const ExcelValue(this.value, [this.format = ExcelFormat.text, this.formula]);
+  final Object value;
+  final ExcelFormat format;
+  final String? formula;
+  static ExcelValue date(DateTime day, {bool compact = false}) => ExcelValue(
+    civil(day).difference(DateTime.utc(1899, 12, 30)).inDays,
+    compact ? ExcelFormat.shortDate : ExcelFormat.date,
+  );
+  static ExcelValue time(int seconds, [String? formula]) =>
+      ExcelValue(seconds / 86400, ExcelFormat.duration, formula);
+  static ExcelValue distance(int units, [String? formula]) =>
+      ExcelValue(units / unitsPerMile, ExcelFormat.miles, formula);
+  static ExcelValue clock(String? time) {
+    if (time == null || time.isEmpty) return const ExcelValue('');
+    final parts = time.split(':').map(int.parse).toList();
+    return ExcelValue(
+      (parts[0] * 3600 + parts[1] * 60 + parts[2]) / 86400,
+      ExcelFormat.clock,
+    );
+  }
+}
+
+class ExcelRow {
+  const ExcelRow(this.cells, {this.style = RowStyle.plain, this.height = 14});
+  final List<Object?> cells;
+  final RowStyle style;
+  final double height;
+}
+
+class ExcelSheet {
+  ExcelSheet(
+    this.name,
+    this.widths, {
+    this.frozen = 0,
+    this.singlePage = false,
+  });
+  final String name;
+  final List<double> widths;
+  final int frozen;
+  final bool singlePage;
+  final rows = <ExcelRow>[const ExcelRow([])];
+  int get next => rows.length + 1;
+  String get endColumn => String.fromCharCode(65 + widths.length);
+  void title(String title) {
+    rows.add(
+      ExcelRow(
+        [title, ...List.filled(widths.length - 1, '')],
+        style: RowStyle.title,
+        height: 22,
+      ),
+    );
+    row([name]);
+    row([]);
+  }
+
+  void row(
+    List<Object?> cells, {
+    RowStyle style = RowStyle.plain,
+    double height = 14,
+  }) => rows.add(ExcelRow(cells, style: style, height: height));
+  void heading(List<String> labels) =>
+      row(labels, style: RowStyle.heading, height: 30);
+
+  String worksheet() {
+    final out = StringBuffer(_xml)
+      ..write(
+        '<worksheet xmlns="$_sheetNs"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>',
+      )
+      ..write('<dimension ref="A1:$endColumn${rows.length}"/>')
+      ..write('<sheetViews><sheetView showGridLines="0" workbookViewId="0">');
+    if (frozen > 0) {
+      out.write(
+        '<pane ySplit="$frozen" topLeftCell="A${frozen + 1}" activePane="bottomLeft" state="frozen"/>',
+      );
+      out.write(
+        '<selection pane="bottomLeft" activeCell="B${frozen + 1}" sqref="B${frozen + 1}"/>',
+      );
+    }
+    out.write(
+      '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="14"/><cols><col min="1" max="1" width="2" customWidth="1"/>',
+    );
+    for (final (index, width) in widths.indexed) {
+      out.write(
+        '<col min="${index + 2}" max="${index + 2}" width="$width" customWidth="1"/>',
+      );
+    }
+    out.write('</cols><sheetData>');
+    for (final (index, row) in rows.indexed) {
+      if (row.cells.isEmpty) continue;
+      out.write('<row r="${index + 1}" ht="${row.height}" customHeight="1">');
+      for (final (col, cell) in row.cells.indexed) {
+        if (cell == null) continue;
+        final ref = '${String.fromCharCode(66 + col)}${index + 1}';
+        final value = cell is ExcelValue ? cell : ExcelValue(cell);
+        final style =
+            row.style.index * ExcelFormat.values.length + value.format.index;
+        if (value.value is num) {
+          out.write(
+            '<c r="$ref" s="$style">${value.formula == null ? '' : '<f>${_escape(value.formula!)}</f>'}<v>${value.value}</v></c>',
+          );
+        } else {
+          out.write(
+            '<c r="$ref" s="$style" t="inlineStr"><is><t xml:space="preserve">${_escape(value.value.toString())}</t></is></c>',
+          );
+        }
+      }
+      out.write('</row>');
+    }
+    out.write(
+      '</sheetData><printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0.1" footer="0.1"/>'
+      '<pageSetup paperSize="1" orientation="landscape" fitToWidth="1" fitToHeight="${singlePage ? 1 : 0}"/></worksheet>',
+    );
+    return out.toString();
+  }
+}
+
+String _styles() {
+  final out = StringBuffer(_xml)
+    ..write(
+      '<styleSheet xmlns="$_sheetNs"><numFmts count="5">'
+      '<numFmt numFmtId="164" formatCode="ddd, mmm d, yyyy"/>'
+      '<numFmt numFmtId="165" formatCode="[h]:mm:ss"/>'
+      '<numFmt numFmtId="166" formatCode="0.0##"/>'
+      '<numFmt numFmtId="167" formatCode="h:mm:ss AM/PM"/>'
+      '<numFmt numFmtId="168" formatCode="yyyy-mm-dd"/></numFmts>',
+    );
+  out.write('<fonts count="4">');
+  for (final (index, color) in [
+    '233B50',
+    'FFFFFF',
+    '233B50',
+    '233B50',
+  ].indexed) {
+    out.write(
+      '<font>${index > 0 ? '<b/>' : ''}<sz val="${index == 3 ? 14 : 10}"/><color rgb="FF$color"/><name val="Calibri"/><family val="2"/></font>',
+    );
+  }
+  out.write(
+    '</fonts><fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>',
+  );
+  for (final color in ['F4F8FA', '233B50', 'E2EEF3', 'CFDFE7']) {
+    out.write(
+      '<fill><patternFill patternType="solid"><fgColor rgb="FF$color"/><bgColor indexed="64"/></patternFill></fill>',
+    );
+  }
+  out.write(
+    '</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
+    '<border><left/><right/><top/><bottom style="thin"><color rgb="FF84A8BA"/></bottom><diagonal/></border></borders>'
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+    '<cellXfs count="${RowStyle.values.length * ExcelFormat.values.length}">',
+  );
+  for (final style in RowStyle.values) {
+    final (font, fill, border) = switch (style) {
+      RowStyle.plain => (0, 0, 0),
+      RowStyle.alternate => (0, 2, 0),
+      RowStyle.heading => (1, 3, 0),
+      RowStyle.subtotal => (2, 4, 0),
+      RowStyle.title => (3, 0, 1),
+      RowStyle.total => (2, 5, 1),
+    };
+    for (final format in ExcelFormat.values) {
+      final code = switch (format) {
+        ExcelFormat.date => 164,
+        ExcelFormat.duration => 165,
+        ExcelFormat.miles => 166,
+        ExcelFormat.clock => 167,
+        ExcelFormat.shortDate => 168,
+        _ => 0,
+      };
+      final alignment = style == RowStyle.heading
+          ? 'center'
+          : code == 0 || code == 164 || code == 168
+          ? 'left'
+          : 'right';
+      out.write(
+        '<xf numFmtId="$code" fontId="$font" fillId="$fill" borderId="$border" xfId="0" applyNumberFormat="1" applyAlignment="1">'
+        '<alignment horizontal="$alignment" vertical="center"${style == RowStyle.heading || format == ExcelFormat.wrap ? ' wrapText="1"' : ''}/></xf>',
+      );
+    }
+  }
+  out.write(
+    '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
+  );
+  return out.toString();
+}
+
+Uint8List writeWorkbook(List<ExcelSheet> sheets) {
+  final zip = Archive();
+  void add(String file, String xml) {
+    final bytes = utf8.encode(xml);
+    zip.addFile(ArchiveFile(file, bytes.length, bytes));
+  }
+
+  add(
+    '[Content_Types].xml',
+    '$_xml<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+        '${[for (var i = 1; i <= sheets.length; i++) '<Override PartName="/xl/worksheets/sheet$i.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'].join()}</Types>',
+  );
+  add(
+    '_rels/.rels',
+    '$_xml<Relationships xmlns="$_packageNs"><Relationship Id="rId1" Type="$_relNs/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+  );
+  add(
+    'xl/_rels/workbook.xml.rels',
+    '$_xml<Relationships xmlns="$_packageNs">'
+        '${[for (var i = 1; i <= sheets.length; i++) '<Relationship Id="rId$i" Type="$_relNs/worksheet" Target="worksheets/sheet$i.xml"/>'].join()}'
+        '<Relationship Id="rId${sheets.length + 1}" Type="$_relNs/styles" Target="styles.xml"/></Relationships>',
+  );
+  final entries = StringBuffer();
+  final names = StringBuffer();
+  for (final (i, sheet) in sheets.indexed) {
+    entries.write(
+      '<sheet name="${_escape(sheet.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>',
+    );
+    final name = "'${sheet.name.replaceAll("'", "''")}'";
+    names.write(
+      '<definedName name="_xlnm.Print_Area" localSheetId="$i">${_escape(name)}!\$B\$2:\$${sheet.endColumn}\$${sheet.rows.length}</definedName>',
+    );
+    if (sheet.frozen > 0) {
+      names.write(
+        '<definedName name="_xlnm.Print_Titles" localSheetId="$i">${_escape(name)}!\$1:\$${sheet.frozen}</definedName>',
+      );
+    }
+    add('xl/worksheets/sheet${i + 1}.xml', sheet.worksheet());
+  }
+  add(
+    'xl/workbook.xml',
+    '$_xml<workbook xmlns="$_sheetNs" xmlns:r="$_relNs"><bookViews><workbookView activeTab="0"/></bookViews>'
+        '<sheets>$entries</sheets><definedNames>$names</definedNames>'
+        '<calcPr calcId="191029" calcMode="autoNoTable" iterate="1" iterateCount="100" iterateDelta="0.001"/></workbook>',
+  );
+  add('xl/styles.xml', _styles());
+  return ZipEncoder().encodeBytes(zip);
+}
+
+DateTime excelDay(RowData row) => DateTime.parse('${row['day']}T00:00:00Z');
+
+void _heading(
+  ExcelSheet sheet,
+  String title,
+  ReportSnapshot data,
+  bool practice,
+  int revision,
+  DateTime generated,
+) {
+  sheet.title(practice ? 'PRACTICE REPORT - $title' : title);
+  sheet.row([
+    'Employee',
+    data.employee,
+    'Generated',
+    ExcelValue.date(generated, compact: true),
+  ]);
+  sheet.row(['Employer', data.employer, 'Revision', revision]);
+  sheet.row([
+    'Pay period begins',
+    ExcelValue.date(data.first, compact: true),
+    'Ends',
+    ExcelValue.date(data.last, compact: true),
+  ]);
+  if (data.needsReview) {
+    sheet.row(['DRAFT - Open timers or entries need review.']);
+  }
+}
+
+ExcelSheet _timesheet(
+  ReportSnapshot data,
+  bool practice,
+  int revision,
+  DateTime generated,
+  String comments,
+) {
+  final sheet = ExcelSheet('Timesheet', [30, 27, 24, 24, 19], singlePage: true);
+  _heading(sheet, 'Biweekly timesheet', data, practice, revision, generated);
+  sheet.heading([
+    'Reporting date',
+    'Actual recorded time',
+    'Additional estimated time',
+    'Combined working time',
+    'Business miles',
+  ]);
+  final subtotalRows = <int>[];
+  final days = data.days;
+  for (final (from, end) in data.weeks) {
+    final firstRow = sheet.next;
+    for (var i = from; i < end; i++) {
+      final daily = days[i];
+      final row = sheet.next;
+      final actual = daily['actual'] as int;
+      final estimate = daily['estimated'] as int;
+      sheet.row([
+        ExcelValue.date(excelDay(daily)),
+        ExcelValue.time(actual),
+        ExcelValue.time(estimate),
+        ExcelValue.time(actual + estimate, 'SUM(C$row:D$row)'),
+        ExcelValue.distance(daily['miles'] as int),
+      ], style: i.isOdd ? RowStyle.alternate : RowStyle.plain);
+    }
+    final lastRow = sheet.next - 1;
+    subtotalRows.add(sheet.next);
+    int sum(String key) =>
+        days.sublist(from, end).fold(0, (sum, row) => sum + (row[key] as int));
+    String formula(String column) => 'SUM($column$firstRow:$column$lastRow)';
+    sheet.row(
+      [
+        end - from == 7 ? 'Workweek subtotal' : 'Partial workweek subtotal',
+        ExcelValue.time(sum('actual'), formula('C')),
+        ExcelValue.time(sum('estimated'), formula('D')),
+        ExcelValue.time(sum('actual') + sum('estimated'), formula('E')),
+        ExcelValue.distance(sum('miles'), formula('F')),
+      ],
+      style: RowStyle.subtotal,
+      height: 17,
+    );
+  }
+  String rollup(String col) =>
+      'SUM(${subtotalRows.map((row) => '$col$row').join(',')})';
+  sheet.row(
+    [
+      'Pay-period total',
+      ExcelValue.time(data.total('actual'), rollup('C')),
+      ExcelValue.time(data.total('estimated'), rollup('D')),
+      ExcelValue.time(data.combined, rollup('E')),
+      ExcelValue.distance(data.total('miles'), rollup('F')),
+    ],
+    style: RowStyle.total,
+    height: 20,
+  );
+  sheet.row([]);
+  sheet.row([
+    'Employee comments',
+    if (comments.isNotEmpty) ExcelValue(comments, ExcelFormat.wrap),
+  ], height: comments.isEmpty ? 18 : _height(comments, 24));
+  sheet.row([
+    'Employee signature',
+    '',
+    'Approval',
+    '',
+    'Approval date',
+  ], height: 23);
+  return sheet;
+}
+
+double _height(String notes, int width) =>
+    (14 *
+            notes
+                .split('\n')
+                .fold<int>(
+                  0,
+                  (sum, line) =>
+                      sum + (line.length / width).ceil().clamp(1, 35),
+                ))
+        .toDouble()
+        .clamp(14, 400);
+
+ExcelSheet _activity(
+  ReportSnapshot data,
+  bool practice,
+  int revision,
+  DateTime generated,
+) {
+  final sheet = ExcelSheet('Activity summary', [
+    26,
+    12,
+    12,
+    12,
+    12,
+    15,
+    15,
+    20,
+    14,
+  ], singlePage: true);
+  _heading(
+    sheet,
+    'Daily activity summary',
+    data,
+    practice,
+    revision,
+    generated,
+  );
+  sheet.row([
+    'Activity durations can overlap. Use the Timesheet totals for combined working time.',
+  ]);
+  sheet.heading([
+    'Reporting date',
+    'Texts received',
+    'Texts sent',
+    'Emails received',
+    'Emails sent',
+    'Call duration',
+    'Other work',
+    'Already included',
+    'Business miles',
+  ]);
+  final details = data.detailRows();
+  for (final (i, day) in data.days.indexed) {
+    final rows = details.where((row) => row['day'] == day['day']).toList();
+    int quantity(String kind) => rows
+        .where((row) => row['kind'] == kind)
+        .fold(0, (total, row) => total + (row['quantity'] as int));
+    int raw(Iterable<RowData> rows) =>
+        rows.fold(0, (sum, row) => sum + (row['raw'] as int));
+    final calls = rows.where(
+      (row) => (row['kind'] as String).startsWith('call_'),
+    );
+    final others = rows.where(
+      (row) => ['manual', 'task'].contains(row['kind']),
+    );
+    final included = rows
+        .where(
+          (row) =>
+              row['kind'] != 'clock' &&
+              ['Already included', 'Partly included'].contains(row['status']),
+        )
+        .fold(
+          0,
+          (sum, row) =>
+              sum +
+              (row['raw'] as int) -
+              (row['actual'] as int) -
+              (row['estimated'] as int),
+        );
+    sheet.row([
+      ExcelValue.date(excelDay(day)),
+      for (final kind in communicationLabels.keys) quantity(kind),
+      ExcelValue.time(raw(calls)),
+      ExcelValue.time(raw(others)),
+      ExcelValue.time(included),
+      ExcelValue.distance(day['miles'] as int),
+    ], style: i.isOdd ? RowStyle.alternate : RowStyle.plain);
+  }
+  return sheet;
+}
+
+ExcelSheet _supporting(
+  ReportSnapshot data,
+  bool practice,
+  int revision,
+  DateTime generated,
+) {
+  final sheet = ExcelSheet('Supporting work', [
+    25,
+    24,
+    16,
+    16,
+    12,
+    14,
+    14,
+    14,
+    14,
+    12,
+    20,
+    56,
+  ], frozen: data.needsReview ? 10 : 9);
+  _heading(
+    sheet,
+    'Detailed supporting work report',
+    data,
+    practice,
+    revision,
+    generated,
+  );
+  sheet.row([
+    'Counted actual and estimated time reconcile to the timesheet. The recorded duration may include overlap.',
+  ]);
+  sheet.heading([
+    'Reporting date',
+    'Activity / category',
+    'Start',
+    'End',
+    'Quantity',
+    'Estimate each',
+    'Recorded duration',
+    'Counted actual',
+    'Counted estimate',
+    'Business miles',
+    'Status',
+    'Work notes',
+  ]);
+  final first = sheet.next;
+  for (final (index, row) in data.detailRows().indexed) {
+    final notes = row['notes'] as String;
+    final activity = row['activity'] as String;
+    final category = row['category'] as String?;
+    final label =
+        category == null || category == activity || category == 'Other work'
+        ? activity
+        : '$activity\n$category';
+    sheet.row(
+      [
+        ExcelValue.date(excelDay(row)),
+        ExcelValue(label, ExcelFormat.wrap),
+        ExcelValue.clock(row['start'] as String?),
+        ExcelValue.clock(row['end'] as String?),
+        row['quantity'],
+        if (row['estimate'] == null)
+          null
+        else
+          ExcelValue.time(row['estimate'] as int),
+        row['raw'] == null ? null : ExcelValue.time(row['raw'] as int),
+        ExcelValue.time(row['actual'] as int),
+        ExcelValue.time(row['estimated'] as int),
+        ExcelValue.distance(row['miles'] as int),
+        row['status'],
+        ExcelValue(notes, ExcelFormat.wrap),
+      ],
+      height: _height(notes, 50).clamp(_height(label, 23), 400),
+      style: index.isOdd ? RowStyle.alternate : RowStyle.plain,
+    );
+  }
+  final last = sheet.next - 1;
+  String? sum(String col) => first > last ? null : 'SUM($col$first:$col$last)';
+  sheet.row(
+    [
+      'Pay-period total',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      ExcelValue.time(data.total('actual'), sum('I')),
+      ExcelValue.time(data.total('estimated'), sum('J')),
+      ExcelValue.distance(data.total('miles'), sum('K')),
+    ],
+    style: RowStyle.total,
+    height: 20,
+  );
+  return sheet;
+}
+
+Uint8List makeReport(
+  ReportSnapshot data,
+  ReportLayout layout,
+  int revision,
+  DateTime generated,
+  String comments,
+  bool practice,
+) => writeWorkbook([
+  if (layout == ReportLayout.standard || layout == ReportLayout.both) ...[
+    _timesheet(data, practice, revision, generated, comments),
+    _activity(data, practice, revision, generated),
+  ],
+  if (layout != ReportLayout.standard)
+    _supporting(data, practice, revision, generated),
+]);
+
+ExcelSheet privateCorrections(List<RowData> corrections, bool practice) {
+  final sheet = ExcelSheet('Correction history', [
+    26,
+    26,
+    27,
+    50,
+    50,
+  ], frozen: 6);
+  sheet.title(
+    practice
+        ? 'PRACTICE REPORT - Private correction history'
+        : 'Private correction history',
+  );
+  sheet.row(['Personal records. Keep this workbook private.']);
+  sheet.heading([
+    'Corrected at',
+    'Original work date',
+    'Activity',
+    'Before',
+    'After',
+  ]);
+  for (final (index, correction) in corrections.indexed) {
+    final prior = Map<String, Object?>.from(
+      jsonDecode(correction['prior'] as String) as Map,
+    );
+    final updated = Map<String, Object?>.from(
+      jsonDecode(correction['updated'] as String) as Map,
+    );
+    final mileage = correction['collection'] == 'mileage';
+    String describe(RowData row) {
+      if (row['deleted'] == 1) return 'Entry removed';
+      return [
+        if (mileage) '${miles(row['units'] as int)} miles',
+        if (!mileage) ...[
+          '${row['category']} • ${hours(row['seconds'] as int? ?? 0)}',
+          if (row['start_at'] case final int start)
+            'Start ${localAt(start, row['zone'] as String)}',
+          if (row['end_at'] case final int end)
+            'End ${localAt(end, row['end_zone'] as String? ?? row['zone'] as String)}',
+          if (classifications[row['classification']] case final String label)
+            label,
+          if (row['unit_estimate'] != null) 'Estimated time',
+          if ((row['start_note'] as String? ?? '').isNotEmpty)
+            'Clock-in note ${row['start_note']}',
+          if ((row['end_note'] as String? ?? '').isNotEmpty)
+            'Clock-out note ${row['end_note']}',
+        ],
+        if ((row['note'] as String? ?? '').isNotEmpty) row['note'] as String,
+      ].join('\n');
+    }
+
+    final before = describe(prior);
+    final after = describe(updated);
+    sheet.row(
+      [
+        DateTime.fromMillisecondsSinceEpoch(
+          correction['changed_at'] as int,
+        ).toString().substring(0, 19),
+        prior['local_day'],
+        mileage ? 'Business mileage' : workLabel(prior),
+        ExcelValue(before, ExcelFormat.wrap),
+        ExcelValue(after, ExcelFormat.wrap),
+      ],
+      height: _height('$before\n$after', 45),
+      style: index.isOdd ? RowStyle.alternate : RowStyle.plain,
+    );
+  }
+  return sheet;
+}

@@ -53,7 +53,7 @@ class Store {
   final Database db;
   final bool practice;
   static const id = Uuid();
-  static const schemaVersion = 3;
+  static const schemaVersion = 5;
 
   static Future<Store> open({
     required bool practice,
@@ -97,7 +97,42 @@ class Store {
         "CREATE UNIQUE INDEX one_active_task ON work(kind) WHERE kind = 'task' AND start_at IS NOT NULL AND end_at IS NULL AND deleted = 0",
       );
     }
+    if (from < 4 && to >= 4) {
+      await db.execute(
+        "ALTER TABLE report_revisions ADD COLUMN layout TEXT NOT NULL DEFAULT 'standard'",
+      );
+      await db.execute(
+        "ALTER TABLE report_revisions ADD COLUMN comments TEXT NOT NULL DEFAULT ''",
+      );
+      await db.execute(
+        'CREATE UNIQUE INDEX one_report_per_period ON reports(period_id)',
+      );
+    }
+    if (from < 5 && to >= 5) {
+      for (final sql in schemaV5) {
+        await db.execute(sql);
+      }
+    }
   }
+
+  static const schemaV5 = [
+    '''CREATE TABLE caregivers (
+      id TEXT PRIMARY KEY, label TEXT NOT NULL, color INTEGER NOT NULL,
+      deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0,1)),
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    )''',
+    '''CREATE TABLE shifts (
+      id TEXT PRIMARY KEY, caregiver_id TEXT REFERENCES caregivers(id), series_id TEXT,
+      local_day TEXT NOT NULL, zone TEXT NOT NULL, start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL,
+      start_at INTEGER NOT NULL, end_at INTEGER NOT NULL CHECK(end_at > start_at),
+      label TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+      deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0,1)),
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    )''',
+    'CREATE INDEX shifts_date ON shifts(local_day)',
+    'CREATE INDEX shifts_series ON shifts(series_id, start_at)',
+    'CREATE INDEX shifts_caregiver ON shifts(caregiver_id, start_at)',
+  ];
 
   static const schemaV2 = [
     "ALTER TABLE work ADD COLUMN start_note TEXT NOT NULL DEFAULT ''",

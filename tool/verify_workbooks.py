@@ -1,0 +1,69 @@
+"""Verify Dart-generated sample workbooks with a separate Excel reader."""
+from collections import Counter
+from datetime import datetime, timedelta
+from pathlib import Path
+from zipfile import ZipFile
+
+from openpyxl import load_workbook
+
+
+def load(path, tabs):
+    with ZipFile(path) as package:
+        assert package.testzip() is None
+        assert not any("vbaProject" in name or "externalLinks/" in name for name in package.namelist())
+        for part in package.namelist():
+            if part.endswith(".rels"):
+                assert b'TargetMode="External"' not in package.read(part)
+    cached = load_workbook(path, data_only=True)
+    formulas = load_workbook(path, data_only=False)
+    assert cached.sheetnames == tabs
+    for sheet in cached:
+        assert not sheet.sheet_view.showGridLines
+        assert sheet.page_setup.fitToWidth == 1
+        assert sheet.print_area
+        assert not any(cell.data_type == "e" for row in sheet for cell in row)
+    return cached, formulas
+
+
+def totals(sheet, label):
+    return next(list(row) for row in sheet.values if row[1] == label)
+
+
+def main():
+    output = Path("build/qa")
+    standard, formula = load(output / "standard.xlsx", ["Timesheet", "Activity summary"])
+    supporting, _ = load(output / "supporting.xlsx", ["Timesheet", "Activity summary", "Supporting work"])
+    day_rows = [row for row in standard["Timesheet"].values if isinstance(row[1], datetime)]
+    assert [row[1] for row in day_rows] == [datetime(2026, 12, 9) + timedelta(days=i) for i in range(14)]
+    predicted_actual = [7200] * 14
+    predicted_actual[0] += 900
+    predicted_actual[3] += 1800
+    predicted_actual[6] += 600
+    predicted_actual[7] += 600
+    predicted_estimate = [0] * 14
+    predicted_estimate[2] = 1140
+    assert [r[2].total_seconds() for r in day_rows] == predicted_actual
+    assert [r[3].total_seconds() for r in day_rows] == predicted_estimate
+    assert [r[4].total_seconds() for r in day_rows] == [a + b for a, b in zip(predicted_actual, predicted_estimate)]
+    assert [r[5] for r in day_rows] == [20] + [0] * 13
+    weeks = [r for r in standard["Timesheet"].values if isinstance(r[1], str) and r[1].endswith("workweek subtotal")]
+    weeks += [r for r in standard["Timesheet"].values if r[1] == "Workweek subtotal"]
+    assert Counter(r[2].total_seconds() for r in weeks) == Counter(sum(predicted_actual[a:b]) for a, b in [(0, 5), (5, 12), (12, 14)])
+    total = totals(standard["Timesheet"], "Pay-period total")
+    assert total[2:6] == [timedelta(seconds=104700), timedelta(seconds=1140), timedelta(seconds=105840), 20]
+    assert all(isinstance(value, str) and value.startswith("=SUM(") for value in totals(formula["Timesheet"], "Pay-period total")[2:6])
+    detail = supporting["Supporting work"]
+    total_detail = totals(detail, "Pay-period total")
+    assert total_detail[8:11] == [total[2], total[3], total[5]]
+    raw = list(detail.values)
+    assert any(isinstance(row[-1], str) and "Updated overnight coverage summary" in row[-1] for row in raw)
+    assert not any("Updated overnight coverage summary" in str(row) for sheet in standard for row in sheet.values)
+    schedule_path = output / "schedule.xlsx"
+    if schedule_path.exists():
+        schedule, _ = load(schedule_path, ["Weekly schedule", "Scheduled hours"])
+        assert "Unassigned" in [str(cell.value) for row in schedule["Weekly schedule"] for cell in row]
+    print("PASS: workbook structure, formulas, 14 daily figures, week totals, time precision, mileage and supporting detail.")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import 'calendar.dart';
+import 'report_ui.dart';
+import 'report_data.dart';
+import 'schedule_ui.dart';
 import 'guidance.dart';
 import 'store.dart';
 import 'work_ui.dart';
 
-const version = '0.4.0';
-const destinations = ['Home', 'History', 'Reports', 'Settings'];
+const version = '0.5.0';
+const destinations = ['Home', 'Schedule', 'History', 'Reports', 'Settings'];
 const weekdayNames = [
   'Monday',
   'Tuesday',
@@ -252,21 +255,55 @@ class _WorkspaceState extends State<Workspace> {
         Expanded(
           child: Guidance(
             target: lessonIndex < 0 ? null : steps[lessonIndex].target,
-            child: switch (page) {
-              0 => WorkHome(
+            child: switch (destinations[page]) {
+              'Home' => WorkHome(
                 store: widget.store,
                 settings: widget.settings,
-                openReports: () => setState(() => page = 2),
+                openReports: () =>
+                    setState(() => page = destinations.indexOf('Reports')),
+                openSchedule: () =>
+                    setState(() => page = destinations.indexOf('Schedule')),
+                openTimesheet: () async {
+                  final period = periodStart(
+                    DateTime.now(),
+                    widget.settings.anchor,
+                  );
+                  final reports = await widget.store.reportIndex();
+                  if (!context.mounted) return;
+                  if (reports.any(
+                    (row) =>
+                        row['start_day'] == dayKey(period) &&
+                        row['status'] == 'submitted',
+                  )) {
+                    setState(() => page = destinations.indexOf('Reports'));
+                    return;
+                  }
+                  await Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ReportFlow(
+                        store: widget.store,
+                        settings: widget.settings,
+                        first: period,
+                      ),
+                    ),
+                  );
+                  if (context.mounted) {
+                    setState(() => page = destinations.indexOf('Reports'));
+                  }
+                },
               ),
-              1 => WorkHistory(store: widget.store, settings: widget.settings),
-              2 => PageList(
-                children: [
-                  const Text('Current pay period'),
-                  Text(
-                    '${dayLabel(periodStart(DateTime.now(), widget.settings.anchor))} – '
-                    '${dayLabel(daysAfter(periodStart(DateTime.now(), widget.settings.anchor), 13))}',
-                  ),
-                ],
+              'Schedule' => SchedulePage(
+                store: widget.store,
+                settings: widget.settings,
+              ),
+              'History' => WorkHistory(
+                store: widget.store,
+                settings: widget.settings,
+              ),
+              'Reports' => ReportPage(
+                store: widget.store,
+                settings: widget.settings,
               ),
               _ => _settingsPage(context),
             },
@@ -279,6 +316,10 @@ class _WorkspaceState extends State<Workspace> {
       onDestinationSelected: (index) => setState(() => page = index),
       destinations: const [
         NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
+        NavigationDestination(
+          icon: Icon(Icons.calendar_month_outlined),
+          label: 'Schedule',
+        ),
         NavigationDestination(icon: Icon(Icons.history), label: 'History'),
         NavigationDestination(
           icon: Icon(Icons.summarize_outlined),
@@ -374,6 +415,8 @@ Future<void> showHelp(
           'Choose a date and tap an entry to edit its notes or correct the time. Work with start and end times that overlap is counted once.',
         'Reports' =>
           'Check the two-week dates that apply to your current report.',
+        'Schedule' =>
+          'Choose a day, then add or edit a caregiver shift. Start Scheduling Work tracks the time you spend scheduling. Shifts show planned caregiver hours.',
         _ =>
           'Edit your name, pay schedule and preferences here. Open practice mode to learn using separate records.',
       }),

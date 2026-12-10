@@ -469,8 +469,9 @@ List<DayTotals> calculate(
   List<RowData> rows,
   DateTime start,
   int days,
-  int now,
-) {
+  int now, {
+  Map<String, List<int>>? credited,
+}) {
   final actual = List<int>.filled(days, 0);
   final estimated = List<int>.filled(days, 0);
   final included = List<int>.filled(days, 0);
@@ -493,6 +494,12 @@ List<DayTotals> calculate(
           'partial' => row['extra_seconds'] as int,
           _ => 0,
         };
+        if (credited != null && extra > 0) {
+          (credited[row['id'] as String] ??= List<int>.filled(
+            days,
+            0,
+          ))[index] += extra;
+        }
         included[index] += total - extra;
         if (row['unit_estimate'] == null) {
           actual[index] += extra;
@@ -525,7 +532,16 @@ List<DayTotals> calculate(
       final low = math.max(from, midnight(date, zone));
       final high = math.min(to, midnight(daysAfter(date, 1), zone));
       // Count whole UTC seconds consistently across segment and day boundaries.
-      if (high > low) intervalSeconds[index] += high ~/ 1000 - low ~/ 1000;
+      if (high > low) {
+        final seconds = high ~/ 1000 - low ~/ 1000;
+        intervalSeconds[index] += seconds;
+        if (credited != null) {
+          (credited[row['id'] as String] ??= List<int>.filled(
+            days,
+            0,
+          ))[index] += seconds;
+        }
+      }
     }
   }
   return [

@@ -1,0 +1,590 @@
+import 'package:flutter/material.dart';
+
+import 'activities.dart';
+import 'calendar.dart';
+import 'guidance.dart';
+import 'main.dart' show PageList;
+import 'mileage.dart';
+import 'mileage_ui.dart';
+import 'report_data.dart';
+import 'report_ui.dart';
+import 'review_day.dart';
+import 'schedule.dart';
+import 'schedule_ui.dart';
+import 'store.dart';
+import 'work.dart';
+import 'work_ui.dart';
+
+class DashboardData {
+  DashboardData(this.schedule, this.reports, this.trips, this.lastReview);
+  final ScheduleData schedule;
+  final List<RowData> reports;
+  final List<RowData> trips;
+  final String? lastReview;
+
+  static Future<DashboardData> load(Store store, DateTime day) async {
+    final values = await Future.wait<Object?>([
+      store.scheduleData(),
+      store.reportIndex(),
+      store.mileageRecords(),
+      store.learningValue('daily-${dayKey(day)}'),
+    ]);
+    return DashboardData(
+      values[0] as ScheduleData,
+      values[1] as List<RowData>,
+      values[2] as List<RowData>,
+      values[3] as String?,
+    );
+  }
+
+  String reviewStatus(DateTime day, List<RowData> work) => lastReview == null
+      ? 'Review not completed'
+      : lastReview == reviewFingerprint(day, work, trips)
+      ? 'Reviewed today'
+      : 'Records changed since your review';
+
+  String periodStatus(DateTime first) => switch (reports
+      .where((row) => row['start_day'] == dayKey(first))
+      .firstOrNull?['status']) {
+    'submitted' => 'Submitted',
+    'reopened' => 'Reopened for corrections',
+    'draft' => 'Draft saved',
+    _ => 'No report generated',
+  };
+
+  List<DateTime> pending(
+    DateTime today,
+    DateTime anchor,
+    List<RowData> work,
+    int now,
+  ) {
+    final current = periodStart(today, anchor);
+    final candidates = <DateTime>{};
+    void add(String value) {
+      final start = periodStart(DateTime.parse('${value}T00:00:00Z'), anchor);
+      if (start.isBefore(current) && periodStatus(start) != 'Submitted') {
+        candidates.add(start);
+      }
+    }
+
+    for (final row in work) {
+      add(row['local_day'] as String);
+      if (row['start_at'] != null) {
+        final last = localAt(
+          (row['end_at'] as int? ?? now) - 1,
+          row['zone'] as String,
+        );
+        final end = periodStart(last, anchor);
+        for (
+          var from = daysAfter(
+            periodStart(DateTime.parse(row['local_day'] as String), anchor),
+            14,
+          );
+          !from.isAfter(end) && from.isBefore(current);
+          from = daysAfter(from, 14)
+        ) {
+          add(dayKey(from));
+        }
+      }
+    }
+    for (final trip in trips) {
+      add(trip['local_day'] as String);
+    }
+    for (final row in reports.where((row) => row['status'] != 'submitted')) {
+      add(row['start_day'] as String);
+    }
+    return candidates.toList()..sort((a, b) => b.compareTo(a));
+  }
+}
+
+class DashboardDetails extends StatelessWidget {
+  const DashboardDetails({
+    super.key,
+    required this.store,
+    required this.settings,
+    required this.day,
+    required this.work,
+    required this.now,
+    required this.source,
+    required this.refresh,
+    required this.openSchedule,
+    required this.openReports,
+    required this.openTimesheet,
+  });
+  final Store store;
+  final Preferences settings;
+  final DateTime day;
+  final List<RowData> work;
+  final int now;
+  final Future<DashboardData> source;
+  final VoidCallback refresh;
+  final VoidCallback openSchedule;
+  final VoidCallback openReports;
+  final VoidCallback openTimesheet;
+
+  Future<void> _review(BuildContext context) async {
+    await reviewDay(context, store, day);
+    refresh();
+  }
+
+  Future<void> _records(
+    BuildContext context,
+    String label,
+    List<RowData> records, {
+    bool mileage = false,
+  }) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DashboardRecords(
+          store: store,
+          title: label,
+          day: day,
+          records: records,
+          mileage: mileage,
+        ),
+      ),
+    );
+    refresh();
+  }
+
+  Future<void> _report(BuildContext context, DateTime date) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(
+            title: Text(practiceTitle(store, 'Pay-period report')),
+          ),
+          body: ReportPage(store: store, settings: settings, initial: date),
+        ),
+      ),
+    );
+    refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: source,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return const Text(
+          'Some dashboard information could not be opened. Try returning to Home.',
+        );
+      }
+      if (!snapshot.hasData) {
+        return const LinearProgressIndicator(
+          semanticsLabel: 'Loading dashboard',
+        );
+      }
+      final data = snapshot.data!;
+      final todaysWork = work
+          .where((row) => appliesToDay(row, day, now))
+          .toList();
+      final totals = calculate(work, day, 1, now).single;
+      final activity = ActivityTotals(
+        todaysWork.where((row) => row['local_day'] == dayKey(day)).toList(),
+      );
+      final trips = tripsBetween(data.trips, day, day);
+      final schedule = data.schedule;
+      final shifts = schedule.on(day);
+      final unassigned = shifts
+          .where((shift) => shift.caregiver == null)
+          .toList();
+      final conflicts = shifts
+          .where((shift) => schedule.conflicts.contains(shift.id))
+          .toList();
+      final questionable = work
+          .where(
+            (row) =>
+                row['issue'] != null ||
+                row['classification'] == 'review' ||
+                (ongoing(row) &&
+                    (now - (row['start_at'] as int) >= longSessionMs ||
+                        row['local_day'] != dayKey(day))),
+          )
+          .toList();
+      final noNotes = todaysWork
+          .where(
+            (row) =>
+                row['kind'] == 'clock' &&
+                !ongoing(row) &&
+                [
+                  'note',
+                  'start_note',
+                  'end_note',
+                ].every((name) => (row[name] as String? ?? '').isEmpty),
+          )
+          .toList();
+      final first = periodStart(day, settings.anchor);
+      final last = daysAfter(first, 13);
+      final progress = day.difference(first).inDays + 1;
+      final period = calculate(work, first, 14, now);
+      final actual = period.fold(0, (total, item) => total + item.actual);
+      final estimated = period.fold(0, (total, item) => total + item.estimated);
+      final review = data.reviewStatus(day, work);
+      final hasActivity = todaysWork.isNotEmpty || trips.isNotEmpty;
+      final pending = data.pending(day, settings.anchor, work, now);
+      final attention =
+          questionable.length +
+          (unassigned.isEmpty ? 0 : 1) +
+          (conflicts.isEmpty ? 0 : 1) +
+          (noNotes.isEmpty ? 0 : 1) +
+          (hasActivity && review != 'Reviewed today' ? 1 : 0) +
+          pending.length;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          GuidedTarget(
+            'review_day',
+            child: FilledButton.tonalIcon(
+              onPressed: () => _review(context),
+              icon: const Icon(Icons.checklist),
+              label: const Text('Review My Day'),
+            ),
+          ),
+          ListTile(
+            dense: true,
+            title: Text(review),
+            onTap: () => _review(context),
+          ),
+          Card(
+            child: ExpansionTile(
+              title: const Text('Today’s activity'),
+              subtitle: Text(
+                '${hours(totals.combined)} working time • ${miles(mileageUnits(trips))} miles',
+              ),
+              children: [
+                ListTile(
+                  title: const Text('Actual recorded time'),
+                  trailing: Text(hours(totals.actual)),
+                  onTap: () => _records(
+                    context,
+                    'Today’s recorded work',
+                    todaysWork
+                        .where((row) => row['unit_estimate'] == null)
+                        .toList(),
+                  ),
+                ),
+                ListTile(
+                  title: const Text('Additional estimated time'),
+                  trailing: Text(hours(totals.estimated)),
+                  onTap: () => _records(
+                    context,
+                    'Today’s estimates',
+                    todaysWork
+                        .where((row) => row['unit_estimate'] != null)
+                        .toList(),
+                  ),
+                ),
+                ListTile(
+                  title: const Text('Combined working time'),
+                  trailing: Text(hours(totals.combined)),
+                  onTap: () =>
+                      _records(context, 'Today’s working time', todaysWork),
+                ),
+                for (final entry in communicationLabels.entries)
+                  ListTile(
+                    title: Text(entry.value),
+                    trailing: Text('${activity.counts[entry.key] ?? 0}'),
+                    onTap: () => _records(
+                      context,
+                      entry.value,
+                      todaysWork
+                          .where((row) => row['kind'] == entry.key)
+                          .toList(),
+                    ),
+                  ),
+                ListTile(
+                  title: const Text('Phone call duration'),
+                  trailing: Text(hours(_gross(todaysWork, day, 'call', now))),
+                  onTap: () => _records(
+                    context,
+                    'Phone calls',
+                    todaysWork
+                        .where(
+                          (row) => (row['kind'] as String).startsWith('call'),
+                        )
+                        .toList(),
+                  ),
+                ),
+                ListTile(
+                  title: const Text('Other work activity duration'),
+                  trailing: Text(hours(_gross(todaysWork, day, 'other', now))),
+                  onTap: () => _records(
+                    context,
+                    'Other work',
+                    todaysWork
+                        .where(
+                          (row) => ['manual', 'task'].contains(row['kind']),
+                        )
+                        .toList(),
+                  ),
+                ),
+                ListTile(
+                  title: const Text('Business mileage'),
+                  trailing: Text('${miles(mileageUnits(trips))} miles'),
+                  onTap: () => _records(
+                    context,
+                    'Business mileage',
+                    trips,
+                    mileage: true,
+                  ),
+                ),
+                const ListTile(
+                  title: Text(
+                    'Activity durations can include time already counted. Open an entry to see how it was counted.',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          GuidedTarget(
+            'attention',
+            child: Card(
+              child: ExpansionTile(
+                title: const Text('Needs your attention'),
+                subtitle: Text(
+                  attention == 0
+                      ? 'You’re caught up.'
+                      : '$attention ${attention == 1 ? 'item' : 'items'} to check',
+                ),
+                initiallyExpanded: attention > 0,
+                children: [
+                  for (final row in questionable)
+                    ListTile(
+                      leading: const Icon(Icons.info_outline),
+                      title: Text(
+                        ongoing(row)
+                            ? '${workLabel(row)} still running'
+                            : 'Review ${workLabel(row).toLowerCase()}',
+                      ),
+                      subtitle: Text(recordSummary(context, row)),
+                      onTap: () async {
+                        await showRecord(context, store, row);
+                        refresh();
+                      },
+                    ),
+                  if (noNotes.isNotEmpty)
+                    ListTile(
+                      title: const Text('Optional work notes'),
+                      subtitle: Text(
+                        '${noNotes.length} sessions today could use a short summary.',
+                      ),
+                      onTap: () =>
+                          _records(context, 'Sessions without notes', noNotes),
+                    ),
+                  if (unassigned.isNotEmpty)
+                    ListTile(
+                      title: Text(
+                        '${unassigned.length} unassigned shifts today',
+                      ),
+                      onTap: openSchedule,
+                    ),
+                  if (conflicts.isNotEmpty)
+                    ListTile(
+                      title: Text(
+                        '${conflicts.length} overlapping caregiver shifts today',
+                      ),
+                      onTap: openSchedule,
+                    ),
+                  if (hasActivity && review != 'Reviewed today')
+                    ListTile(
+                      title: Text(review),
+                      onTap: () => _review(context),
+                    ),
+                  for (final date in pending)
+                    ListTile(
+                      title: const Text('Pay period awaiting submission'),
+                      subtitle: Text(
+                        '${dayLabel(date)} – ${dayLabel(daysAfter(date, 13))}',
+                      ),
+                      onTap: () => _report(context, date),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          GuidedTarget(
+            'today_schedule',
+            child: Card(
+              child: ExpansionTile(
+                title: const Text('Today’s caregiver schedule'),
+                subtitle: Text(
+                  shifts.isEmpty
+                      ? 'No scheduled shifts'
+                      : '${shifts.length} ${shifts.length == 1 ? 'shift' : 'shifts'} today',
+                ),
+                children: [
+                  for (final shift in shifts)
+                    shiftTile(context, schedule, shift, day, () async {
+                      if (await openShift(
+                        context,
+                        store,
+                        schedule,
+                        day,
+                        original: shift,
+                      )) {
+                        refresh();
+                      }
+                    }),
+                  TextButton(
+                    onPressed: openSchedule,
+                    child: const Text('Open Schedule'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          GuidedTarget(
+            'pay_period',
+            child: Card(
+              child: ExpansionTile(
+                title: const Text('Current pay period'),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${dayLabel(first)} – ${dayLabel(last)}\nDay $progress of 14 • ${data.periodStatus(first)}',
+                    ),
+                    Text(
+                      '${hours(actual + estimated)} • ${miles(mileageUnits(tripsBetween(data.trips, first, last)))} miles',
+                    ),
+                    const SizedBox(height: 5),
+                    LinearProgressIndicator(
+                      value: progress / 14,
+                      semanticsLabel: 'Day $progress of 14',
+                    ),
+                  ],
+                ),
+                children: [
+                  ListTile(
+                    title: const Text('Actual working time'),
+                    trailing: Text(hours(actual)),
+                  ),
+                  ListTile(
+                    title: const Text('Additional estimated time'),
+                    trailing: Text(hours(estimated)),
+                  ),
+                  ListTile(
+                    title: const Text('Combined working time'),
+                    trailing: Text(hours(actual + estimated)),
+                  ),
+                  ListTile(
+                    title: const Text('Business mileage'),
+                    trailing: Text(
+                      '${miles(mileageUnits(tripsBetween(data.trips, first, last)))} miles',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: openReports,
+                    child: const Text('View pay period'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          FilledButton.tonalIcon(
+            onPressed: openTimesheet,
+            icon: const Icon(Icons.summarize_outlined),
+            label: const Text('Generate Timesheet'),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+int _gross(List<RowData> records, DateTime day, String activity, int now) {
+  return records.fold(0, (total, row) {
+    final kind = row['kind'] as String;
+    if (!(activity == 'call'
+        ? kind.startsWith('call')
+        : ['task', 'manual'].contains(kind))) {
+      return total;
+    }
+    final from = row['start_at'] as int?;
+    if (from == null) return total + (row['seconds'] as int? ?? 0);
+    final zone = row['zone'] as String;
+    final low = from.clamp(
+      midnight(day, zone),
+      midnight(daysAfter(day, 1), zone),
+    );
+    final high = (row['end_at'] as int? ?? now).clamp(
+      low,
+      midnight(daysAfter(day, 1), zone),
+    );
+    return total + (high - low) ~/ 1000;
+  });
+}
+
+class DashboardRecords extends StatefulWidget {
+  const DashboardRecords({
+    super.key,
+    required this.store,
+    required this.title,
+    required this.day,
+    required this.records,
+    required this.mileage,
+  });
+  final Store store;
+  final String title;
+  final DateTime day;
+  final List<RowData> records;
+  final bool mileage;
+  @override
+  State<DashboardRecords> createState() => _DashboardRecordsState();
+}
+
+class _DashboardRecordsState extends State<DashboardRecords> {
+  late List<RowData> records = widget.records;
+  Future<void> update(RowData record) async {
+    if (widget.mileage) {
+      await showTrip(context, widget.store, record);
+    } else {
+      await showRecord(context, widget.store, record);
+    }
+    final latest = await widget.store.recordById(
+      widget.mileage ? 'mileage' : 'work',
+      record['id'] as String,
+    );
+    if (!mounted) return;
+    setState(
+      () => records = [
+        for (final row in records)
+          if (row['id'] != latest['id'])
+            row
+          else if (latest['deleted'] == 0)
+            latest,
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(practiceTitle(widget.store, widget.title))),
+    body: PageList(
+      children: [
+        Text(dayLabel(widget.day)),
+        if (records.isEmpty) const Text('No entries to show for this day.'),
+        for (final row in records)
+          Card(
+            child: ListTile(
+              title: Text(
+                widget.mileage
+                    ? '${miles(row['units'] as int)} miles'
+                    : workLabel(row),
+              ),
+              subtitle: Text(
+                widget.mileage
+                    ? row['note'] as String
+                    : recordSummary(context, row),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => update(row),
+            ),
+          ),
+      ],
+    ),
+  );
+}

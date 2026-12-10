@@ -65,7 +65,13 @@ void main() {
     await tap('Continue');
     await tap('Continue');
     await tap('Finish setup');
-    for (final label in ['History', 'Reports', 'Settings', 'Home']) {
+    for (final label in [
+      'Schedule',
+      'History',
+      'Reports',
+      'Settings',
+      'Home',
+    ]) {
       await tester.tap(find.widgetWithText(NavigationDestination, label));
       await settle();
       expect(find.widgetWithText(AppBar, label), findsOneWidget);

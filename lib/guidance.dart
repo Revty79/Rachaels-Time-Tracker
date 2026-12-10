@@ -33,6 +33,23 @@ const lessons = [
       'Add an optional work summary, save it, or skip it.',
     ),
   ]),
+  Lesson('Find your way around Home', [
+    LessonStep(
+      'Home',
+      'attention',
+      'Open Needs your attention. Tap an item to go to the record or workflow that can resolve it.',
+    ),
+    LessonStep(
+      'Home',
+      'today_schedule',
+      'Open today’s caregiver schedule. Tap a shift to edit it, or open the full Schedule.',
+    ),
+    LessonStep(
+      'Home',
+      'pay_period',
+      'Expand your current pay period to see time, miles and submission status. Use Generate Timesheet to start a report.',
+    ),
+  ]),
   Lesson('Forgotten work, corrections and notes', [
     LessonStep(
       'Home',
@@ -91,6 +108,60 @@ const lessons = [
       'Home',
       'mileage',
       'Open Mileage, then enter the distance or two odometer readings. Travel time is a separate choice after saving.',
+    ),
+  ]),
+  Lesson('Prepare and submit a timesheet', [
+    LessonStep(
+      'Reports',
+      'timesheet',
+      'Review the daily and weekly totals, then open Generate Timesheet to check the dates, time and mileage.',
+    ),
+    LessonStep(
+      'Reports',
+      'timesheet',
+      'Try Standard timesheet or a supporting report with work notes. Preview the report before saving or sharing.',
+    ),
+    LessonStep(
+      'Reports',
+      'timesheet',
+      'On the preview you can save a practice file and try marking the report submitted. In real mode, sharing opens your phone’s sharing options.',
+    ),
+  ]),
+  Lesson('Build a caregiver schedule', [
+    LessonStep(
+      'Schedule',
+      'roster',
+      'Open Caregivers. Add a name and choose a color so you can recognize their shifts.',
+    ),
+    LessonStep(
+      'Schedule',
+      'shift',
+      'Choose a date and tap Add shift. Assign a caregiver, or leave it unassigned if you need coverage.',
+    ),
+    LessonStep(
+      'Schedule',
+      'shift',
+      'Use Repeat weekly on selected days, pick an ending date and review the list before saving.',
+    ),
+    LessonStep(
+      'Schedule',
+      'reassign',
+      'Tap a shift to change the caregiver or date. An overlap warning tells you when a caregiver already has a shift.',
+    ),
+    LessonStep(
+      'Schedule',
+      'copy_week',
+      'Copy this week to reuse its shifts. Choose the destination week and check the preview before saving.',
+    ),
+    LessonStep(
+      'Schedule',
+      'export_schedule',
+      'Open the weekly Excel preview and check the assignments. Practice files are marked and safe to try.',
+    ),
+    LessonStep(
+      'Schedule',
+      'scheduling_timer',
+      'Use Start Scheduling Work to time your own work. Stop it when you finish and add a note if you like.',
     ),
   ]),
 ];
