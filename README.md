@@ -1,16 +1,49 @@
-# rachaels_timeclock
+# Rachael’s Timeclock
 
-A new Flutter project.
+An offline Flutter app for recording personal work time and business mileage, planning caregiver shifts, and exporting Excel timesheets and weekly schedules.
 
-## Getting Started
+## Install the Android acceptance build
 
-This project is a starting point for a Flutter application.
+Open the signed APK in the `release/` folder on an Android device running Android 7.0 or later. Allow installation from the app you used to open the file if Android asks. Open **Rachael’s Timeclock** and follow setup. Keep a backup before uninstalling the app or replacing a build with one signed by a different key.
 
-A few resources to get you started if this is your first Flutter project:
+For a USB-connected test device, install with:
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+```powershell
+adb install -r release/Rachaels_Timeclock_1.0.0_Android.apk
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Build from source
+
+The verified Windows toolchain uses Flutter 3.35.7, Dart 3.9.2, Java 17, and the Android SDK. Set `JAVA_HOME` and `ANDROID_HOME` for your installation. Flutter will report any required Android SDK components or licenses.
+
+```powershell
+flutter pub get
+flutter analyze
+flutter test --reporter expanded
+flutter build apk --release
+```
+
+For the Windows SQLite tests, put a compatible x64 `sqlite3.dll` directory on `PATH` before `flutter test`. The verification machine used the bundled SQLite DLL in `C:\Python314\DLLs`. After the Flutter tests generate fictional samples, use `python -m pip install openpyxl` and `python tool/verify_workbooks.py` to independently check them. Sample outputs are written under `build/qa/`.
+
+For a stable Android update line, use the same signing certificate and application ID. Create `android/timeclock-signing.properties` locally with these four keys. Use an absolute path with forward slashes for `storeFile`.
+
+```properties
+storeFile=C:/path/to/private/timeclock-android.p12
+storePassword=your-store-password
+keyAlias=your-key-alias
+keyPassword=your-key-password
+```
+
+The release build uses that signing configuration when supplied. Builds without it use the Android debug certificate for development. Keep the private signing key and credentials outside Git. The application's ID is `com.rachaelstimeclock.rachaels_timeclock`.
+
+The iOS source is included. Building for an iPhone requires macOS, Xcode, CocoaPods as needed, and Apple signing. The Windows verification environment could build Android only.
+
+## Project documentation
+
+- [Using the app](docs/USER_GUIDE.md)
+- [Database and migration reference](docs/DATABASE.md)
+- [V1.0.0 release and completion report](docs/COMPLETION.md)
+
+## Dependencies
+
+The exact dependency versions are locked in `pubspec.lock`. Flutter and the selected client packages use open-source licenses. The runtime uses Sqflite and SQLite for storage, the IANA time-zone database and Flutter-timezone for calendar conversion, Archive for the ZIP container used by Excel, and native platform plugins for file dialogs, sharing, and biometrics. Crypto and Cryptography provide the integrity checksum and PIN verifier. Review dependency license files and their notices before any wider distribution. Flutter exposes bundled notices through **Settings → Open-source licenses**.

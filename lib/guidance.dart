@@ -164,6 +164,18 @@ const lessons = [
       'Use Start Scheduling Work to time your own work. Stop it when you finish and add a note if you like.',
     ),
   ]),
+  Lesson('Keep your records safe', [
+    LessonStep(
+      'Settings',
+      'backup',
+      'Open Backup and restore. Use Create backup and choose where to save the practice copy. Keep real backups somewhere you can reach if you lose your phone.',
+    ),
+    LessonStep(
+      'Settings',
+      'learning',
+      'Use Help on each main screen. In your real workspace, Help and learning lets you restart the tour or replay one feature.',
+    ),
+  ]),
 ];
 
 List<LessonStep> stepsFor(String? title) => [
@@ -180,13 +192,39 @@ class Guidance extends InheritedWidget {
   bool updateShouldNotify(Guidance oldWidget) => target != oldWidget.target;
 }
 
-class GuidedTarget extends StatelessWidget {
+class GuidedTarget extends StatefulWidget {
   const GuidedTarget(this.target, {super.key, required this.child});
   final String target;
   final Widget child;
+
+  @override
+  State<GuidedTarget> createState() => _GuidedTargetState();
+}
+
+class _GuidedTargetState extends State<GuidedTarget> {
+  var highlighted = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = Guidance.of(context) == widget.target;
+    if (next && !highlighted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && highlighted) {
+          Scrollable.ensureVisible(
+            context,
+            duration: const Duration(milliseconds: 300),
+            alignment: .25,
+          );
+        }
+      });
+    }
+    highlighted = next;
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (Guidance.of(context) != target) return child;
+    if (!highlighted) return widget.child;
     final colors = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -194,7 +232,7 @@ class GuidedTarget extends StatelessWidget {
         border: Border.all(color: colors.tertiary, width: 3),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Padding(padding: const EdgeInsets.all(5), child: child),
+      child: Padding(padding: const EdgeInsets.all(5), child: widget.child),
     );
   }
 }

@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
@@ -53,7 +55,7 @@ class Store {
   final Database db;
   final bool practice;
   static const id = Uuid();
-  static const schemaVersion = 5;
+  static const schemaVersion = 6;
 
   static Future<Store> open({
     required bool practice,
@@ -62,6 +64,11 @@ class Store {
   }) async {
     final backend = factory ?? databaseFactory;
     final folder = directory ?? await backend.getDatabasesPath();
+    if (Platform.isIOS && directory == null && factory == null) {
+      await const MethodChannel(
+        'rachaels_timeclock/storage',
+      ).invokeMethod<void>('excludeFromBackup', folder);
+    }
     final file = path.join(
       folder,
       practice ? 'practice.sqlite' : 'timeclock.sqlite',
@@ -112,6 +119,13 @@ class Store {
       for (final sql in schemaV5) {
         await db.execute(sql);
       }
+    }
+    if (from < 6 && to >= 6) {
+      await db.execute('''CREATE TABLE app_lock (
+        id INTEGER PRIMARY KEY CHECK(id = 1), salt BLOB NOT NULL, verifier BLOB NOT NULL,
+        biometric INTEGER NOT NULL CHECK(biometric IN (0,1)),
+        failed INTEGER NOT NULL DEFAULT 0, blocked_until INTEGER NOT NULL DEFAULT 0
+      )''');
     }
   }
 

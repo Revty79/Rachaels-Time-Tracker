@@ -591,6 +591,9 @@ Uint8List makeReport(
     _supporting(data, practice, revision, generated),
 ]);
 
+ExcelSheet privateSupportingWork(ReportSnapshot data, bool practice) =>
+    _supporting(data, practice, 1, DateTime.now());
+
 ExcelSheet privateCorrections(List<RowData> corrections, bool practice) {
   final sheet = ExcelSheet('Correction history', [
     26,

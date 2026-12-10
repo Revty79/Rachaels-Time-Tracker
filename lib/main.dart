@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 
 import 'calendar.dart';
+import 'app_lock.dart';
+import 'backup_ui.dart';
+import 'practice.dart';
 import 'report_ui.dart';
 import 'report_data.dart';
 import 'schedule_ui.dart';
 import 'guidance.dart';
 import 'store.dart';
+import 'work.dart';
 import 'work_ui.dart';
 
-const version = '0.5.0';
+const version = '1.0.0';
 const destinations = ['Home', 'Schedule', 'History', 'Reports', 'Settings'];
 const weekdayNames = [
   'Monday',
@@ -37,6 +41,7 @@ class _TimeclockState extends State<Timeclock> {
   late final Future<Store> _opening = _open(false);
   Store? _practice;
   Preferences? _settings;
+  int _workspaceRevision = 0;
 
   Future<Store> _open(bool practice) =>
       widget.open?.call(practice) ?? Store.open(practice: practice);
@@ -66,6 +71,8 @@ class _TimeclockState extends State<Timeclock> {
   Widget build(BuildContext context) => MaterialApp(
     title: "Rachael's Timeclock",
     debugShowCheckedModeBanner: false,
+    builder: (context, child) =>
+        LockGate(open: _opening, child: child ?? const SizedBox()),
     theme: theme(Brightness.light),
     darkTheme: theme(Brightness.dark),
     themeMode: switch (_settings?.appearance) {
@@ -118,12 +125,26 @@ class _TimeclockState extends State<Timeclock> {
 
             if (!value.ready) return Setup(settings: value, save: save);
             return Workspace(
+              key: ValueKey(_workspaceRevision),
               store: store,
               settings: value,
               save: save,
+              reload: () async {
+                final restored = await store.preferences(DateTime.now());
+                if (mounted) {
+                  setState(() {
+                    _settings = restored;
+                    _workspaceRevision++;
+                  });
+                }
+              },
               openPractice: (lesson, restart) async {
                 final practice = _practice ??= await _open(true);
                 if (!context.mounted) return;
+                await practice.preparePractice(await Moment.now());
+                if (lesson == null && restart) {
+                  await practice.saveLearning('tour', '0');
+                }
                 final trial = await practice.preferences(DateTime.now());
                 final saved = await practice.learningValue('tour');
                 if (!context.mounted) return;
@@ -160,6 +181,7 @@ class Workspace extends StatefulWidget {
     this.openPractice,
     this.lesson,
     this.lessonIndex = -1,
+    this.reload,
   });
   final Store store;
   final Preferences settings;
@@ -167,6 +189,7 @@ class Workspace extends StatefulWidget {
   final Future<void> Function(String?, bool)? openPractice;
   final String? lesson;
   final int lessonIndex;
+  final Future<void> Function()? reload;
 
   @override
   State<Workspace> createState() => _WorkspaceState();
@@ -182,6 +205,25 @@ class _WorkspaceState extends State<Workspace> {
       ? 0
       : destinations.indexOf(steps[lessonIndex].page);
   bool advancing = false;
+  bool offerTour = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.store.practice) checkIntro();
+  }
+
+  Future<void> checkIntro() async {
+    final offered = await widget.store.learningValue('intro-offered');
+    if (mounted) setState(() => offerTour = offered == null);
+  }
+
+  Future<void> closeOffer(bool enter) async {
+    await widget.store.saveLearning('intro-offered', 'yes');
+    if (!mounted) return;
+    setState(() => offerTour = false);
+    if (enter) await widget.openPractice?.call(null, false);
+  }
 
   Future<void> advance(int index) async {
     if (advancing) return;
@@ -217,19 +259,43 @@ class _WorkspaceState extends State<Workspace> {
     appBar: AppBar(
       title: Text(destinations[page]),
       actions: [
-        TextButton.icon(
-          onPressed: () => showHelp(
-            context,
-            destinations[page],
-            learn: widget.openPractice == null ? null : () => learn(context),
+        Guidance(
+          target: lessonIndex < 0 ? null : steps[lessonIndex].target,
+          child: GuidedTarget(
+            'learning',
+            child: TextButton.icon(
+              onPressed: () => showHelp(
+                context,
+                destinations[page],
+                learn: widget.openPractice == null
+                    ? null
+                    : () => learn(context),
+              ),
+              icon: const Icon(Icons.help_outline),
+              label: const Text('Help'),
+            ),
           ),
-          icon: const Icon(Icons.help_outline),
-          label: const Text('Help'),
         ),
       ],
     ),
     body: Column(
       children: [
+        if (offerTour && page == 0)
+          Material(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: ListTile(
+              title: const Text('Learn with practice records'),
+              subtitle: const Text(
+                'Try the clock, notes and reports in a short tour.',
+              ),
+              onTap: () => closeOffer(true),
+              trailing: IconButton(
+                tooltip: 'Later',
+                onPressed: () => closeOffer(false),
+                icon: const Icon(Icons.close),
+              ),
+            ),
+          ),
         if (widget.store.practice)
           Material(
             color: Theme.of(context).colorScheme.tertiaryContainer,
@@ -372,6 +438,47 @@ class _WorkspaceState extends State<Workspace> {
         ),
         icon: const Icon(Icons.notes),
         label: const Text('Saved work descriptions'),
+      ),
+      GuidedTarget(
+        'backup',
+        child: OutlinedButton.icon(
+          onPressed: () async {
+            final restored = await Navigator.push<bool>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => BackupPage(store: widget.store),
+              ),
+            );
+            if (restored == true && mounted) {
+              if (widget.reload != null) {
+                await widget.reload!();
+              } else if (context.mounted) {
+                Navigator.pop(context);
+              }
+            }
+          },
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('Backup and restore'),
+        ),
+      ),
+      if (!widget.store.practice)
+        OutlinedButton.icon(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => LockSettings(store: widget.store),
+            ),
+          ),
+          icon: const Icon(Icons.lock_outline),
+          label: const Text('App lock'),
+        ),
+      TextButton(
+        onPressed: () => showLicensePage(
+          context: context,
+          applicationName: "Rachael's Timeclock",
+          applicationVersion: version,
+        ),
+        child: const Text('Open-source licenses'),
       ),
       Text('Version $version'),
     ],

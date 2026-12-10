@@ -32,6 +32,10 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+/release/
+/android/timeclock-signing.properties
+*.jks
+*.p12
 
 # Symbolication related
 app.*.symbols

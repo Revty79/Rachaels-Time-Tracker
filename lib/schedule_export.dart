@@ -43,9 +43,9 @@ Uint8List makeScheduleWorkbook(
     );
     sheet.row([
       'Week begins',
-      ExcelValue.date(day),
+      ExcelValue.date(day, compact: true),
       'Week ends',
-      ExcelValue.date(last),
+      ExcelValue.date(last, compact: true),
     ]);
     sheet.row([
       'Scheduled hours are planned. Overnight hours are split across dates.',

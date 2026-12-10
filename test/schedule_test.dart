@@ -131,6 +131,17 @@ void main() {
       expect(schedule.caregivers[robin]!['deleted'], 1);
       expect(schedule.name(robin), 'Robin edited');
       expect(schedule.on(first).last.caregiver, robin);
+      final copiedAfterDeactivation = copyWeek(
+        schedule,
+        first,
+        daysAfter(first, 42),
+      );
+      expect(
+        copiedAfterDeactivation.where((draft) => draft.caregiver == null),
+        hasLength(3),
+      );
+      await store.saveShifts(copiedAfterDeactivation);
+      expect((await store.scheduleData()).on(first).last.caregiver, robin);
       expect(await store.workRecords(), isEmpty);
       final output = Directory('build/qa')..createSync(recursive: true);
       File('${output.path}/schedule.xlsx').writeAsBytesSync(

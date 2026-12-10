@@ -102,6 +102,25 @@ class _ReportPageState extends State<ReportPage> {
               subtitle: Text(end - from == 7 ? 'Workweek' : 'Partial workweek'),
               children: [
                 for (final row in report.days.sublist(from, end)) _dayTile(row),
+                ListTile(
+                  title: const Text('Workweek total'),
+                  trailing: Text(
+                    hours(
+                      report.days
+                          .sublist(from, end)
+                          .fold(
+                            0,
+                            (sum, row) =>
+                                sum +
+                                (row['actual'] as int) +
+                                (row['estimated'] as int),
+                          ),
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${miles(report.days.sublist(from, end).fold(0, (sum, row) => sum + (row['miles'] as int)))} miles',
+                  ),
+                ),
               ],
             ),
           if (report.needsReview)
@@ -220,7 +239,10 @@ class _ReportPageState extends State<ReportPage> {
     }).toList();
     if (!mounted) return;
     final sheet = privateCorrections(selected, widget.store.practice);
-    final bytes = writeWorkbook([sheet]);
+    final bytes = writeWorkbook([
+      privateSupportingWork(report, widget.store.practice),
+      sheet,
+    ]);
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
@@ -234,6 +256,16 @@ class _ReportPageState extends State<ReportPage> {
                 'This personal export contains correction history. Save it somewhere private.',
               ),
               Text('${dayLabel(report.first)} – ${dayLabel(report.last)}'),
+              ExpansionTile(
+                title: const Text('Supporting records'),
+                children: [
+                  for (final record in report.detailRows())
+                    ListTile(
+                      title: Text('${record['day']} • ${record['activity']}'),
+                      subtitle: Text(record['notes'] as String),
+                    ),
+                ],
+              ),
               for (final row in sheet.rows.skip(6))
                 ListTile(
                   title: Text('${row.cells[2]} • ${row.cells[1]}'),

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rachaels_timeclock/backup.dart';
 import 'package:rachaels_timeclock/calendar.dart';
 import 'package:rachaels_timeclock/mileage.dart';
 import 'package:rachaels_timeclock/report_data.dart';
@@ -95,6 +96,13 @@ void main() {
         'unit_estimate': 180,
         'applied_estimate': 180,
       });
+      await store.saveWork({
+        ...fields(2, 'text_out'),
+        'classification': 'included',
+        'seconds': 180,
+        'unit_estimate': 180,
+        'applied_estimate': 180,
+      });
       await store.saveMileage(first, units: 12400);
       await store.saveMileage(first, from: 102400, to: 110000);
       await store.db.close();
@@ -164,6 +172,9 @@ void main() {
         '${output.path}/standard.xlsx',
       ).writeAsBytesSync(originalReport.bytes);
       File('${output.path}/supporting.xlsx').writeAsBytesSync(revised.bytes);
+      File(
+        '${output.path}/QA_Pay_Period.rtbak',
+      ).writeAsBytesSync(await Backups(store).create());
       await store.db.close();
     },
   );

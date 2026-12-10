@@ -1,8 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val signingFile = rootProject.file("timeclock-signing.properties")
+val timeclockSigning = Properties().apply {
+    if (signingFile.isFile) signingFile.inputStream().use { load(it) }
 }
 
 android {
@@ -30,15 +37,32 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (signingFile.isFile) {
+            create("timeclock") {
+                storeFile = file(timeclockSigning.getProperty("storeFile"))
+                storePassword = timeclockSigning.getProperty("storePassword")
+                keyAlias = timeclockSigning.getProperty("keyAlias")
+                keyPassword = timeclockSigning.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("timeclock") ?: signingConfigs.getByName("debug")
         }
     }
 }
 
 flutter {
     source = "../.."
+}
+
+// The generated Flutter dependency file can lose source paths on Windows
+// when the checkout path contains spaces. Track the app's Dart inputs directly.
+tasks.matching { it.name.startsWith("compileFlutterBuild") }.configureEach {
+    inputs.dir(rootProject.file("../lib")).withPropertyName("timeclockDartSources")
+    inputs.file(rootProject.file("../pubspec.yaml")).withPropertyName("timeclockPubspec")
+    inputs.file(rootProject.file("../pubspec.lock")).withPropertyName("timeclockDependencyLock")
 }

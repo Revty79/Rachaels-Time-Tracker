@@ -42,15 +42,16 @@ class ShiftDraft {
     note: row['note'] as String,
   );
 
-  ShiftDraft onDate(DateTime date) => ShiftDraft(
-    day: date,
-    start: start,
-    end: end,
-    zone: zone,
-    caregiver: caregiver,
-    label: label,
-    note: note,
-  );
+  ShiftDraft onDate(DateTime date, {bool leaveUnassigned = false}) =>
+      ShiftDraft(
+        day: date,
+        start: start,
+        end: end,
+        zone: zone,
+        caregiver: leaveUnassigned ? null : caregiver,
+        label: label,
+        note: note,
+      );
 
   RowData row() {
     if (start == end || start < 0 || start >= 1440 || end < 0 || end >= 1440) {
@@ -319,6 +320,7 @@ List<ShiftDraft> copyWeek(ScheduleData data, DateTime source, DateTime target) {
           shift.day.compareTo(to) <= 0)
         ShiftDraft.fromRow(shift.row).onDate(
           daysAfter(DateTime.parse('${shift.day}T00:00:00Z'), shiftDays),
+          leaveUnassigned: data.caregivers[shift.caregiver]?['deleted'] == 1,
         ),
   ];
 }

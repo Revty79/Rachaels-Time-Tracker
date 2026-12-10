@@ -137,6 +137,7 @@ class _SchedulePageState extends State<SchedulePage> {
           schedule,
           drafts,
           title: 'Preview week copy',
+          showInactiveNotice: true,
         ) &&
         mounted) {
       setState(() {
@@ -670,7 +671,10 @@ class _ShiftEditorState extends State<ShiftEditor> {
         start: start,
         end: end,
         zone: source?.zone ?? widget.zone,
-        caregiver: caregiver,
+        caregiver:
+            copy && widget.schedule.caregivers[caregiver]?['deleted'] == 1
+            ? null
+            : caregiver,
         label: label,
         note: note,
       );
@@ -702,7 +706,7 @@ class _ShiftEditorState extends State<ShiftEditor> {
         item.row();
       }
       if (!mounted) return;
-      final pending = drafts.length > 1 || copy
+      final pending = repeat || future || drafts.length > 1 || copy
           ? previewShifts(
               context,
               widget.store,
@@ -715,6 +719,7 @@ class _ShiftEditorState extends State<ShiftEditor> {
                   : 'Preview future changes',
               replacing: replacing,
               series: repeat,
+              showInactiveNotice: copy,
             )
           : saveWithConflict(
               context,
@@ -958,6 +963,7 @@ Future<bool> previewShifts(
   required String title,
   List<ScheduledShift> replacing = const [],
   bool series = false,
+  bool showInactiveNotice = false,
 }) async {
   return await Navigator.push<bool>(
         context,
@@ -970,6 +976,14 @@ Future<bool> previewShifts(
                   Text(
                     '${drafts.length} ${drafts.length == 1 ? 'shift' : 'shifts'} to save. Matching shifts are blocked. Overlapping assignments require your confirmation.',
                   ),
+                  if (showInactiveNotice &&
+                      drafts.any((draft) => draft.caregiver == null) &&
+                      schedule.caregivers.values.any(
+                        (person) => person['deleted'] == 1,
+                      ))
+                    const Text(
+                      'Copies of shifts assigned to inactive caregivers appear as unassigned.',
+                    ),
                   for (final draft in drafts)
                     ListTile(
                       title: Text(

@@ -486,6 +486,44 @@ class _WorkHistoryState extends State<WorkHistory> {
             icon: const Icon(Icons.add),
             label: const Text('Add forgotten work'),
           ),
+          ExpansionTile(
+            title: const Text('Add another activity for this day'),
+            children: [
+              for (final option in const {
+                'text_in': 'Texts',
+                'call_in': 'Phone call',
+                'email_in': 'Email',
+              }.entries)
+                ListTile(
+                  title: Text(option.value),
+                  onTap: () async {
+                    if (await editCommunication(
+                          context,
+                          widget.store,
+                          day,
+                          option.key,
+                        ) &&
+                        mounted) {
+                      refresh();
+                    }
+                  },
+                ),
+              ListTile(
+                title: const Text('Completed task'),
+                onTap: () async {
+                  if (await editWork(
+                        context,
+                        widget.store,
+                        day,
+                        kind: 'task',
+                      ) &&
+                      mounted) {
+                    refresh();
+                  }
+                },
+              ),
+            ],
+          ),
           FutureBuilder(
             future: trips,
             builder: (context, snapshot) {
@@ -534,9 +572,9 @@ class _WorkHistoryState extends State<WorkHistory> {
             },
           ),
           if (dayRows.isEmpty) const Text('No work recorded for this day.'),
-          for (final row in dayRows)
+          for (final (index, row) in dayRows.indexed)
             GuidedTarget(
-              'history_records',
+              index == 0 ? 'history_records' : 'other_record',
               child: Card(
                 child: ListTile(
                   title: Text(workLabel(row)),

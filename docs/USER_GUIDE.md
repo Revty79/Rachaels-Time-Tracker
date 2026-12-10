@@ -1,0 +1,39 @@
+# Using Rachael’s Timeclock
+
+## Get started
+
+Enter your name and, if you want it on the timesheet, your employer’s name. Choose the first date of your current two-week pay period and the day your employer starts a workweek. Those can be different days. Set the estimates for the messages you handle and choose an appearance. Use **Settings → Edit settings** to change these choices later.
+
+Try **Learn with practice records**, or open **Help and learning** from Settings later. The practice workspace has its own sample work, mileage, schedules and reports. Use **Exit practice** to return to your actual records. Practice exports display a practice label.
+
+## Record and review work
+
+- Tap **Clock In** when you begin and **Clock Out** when you finish. Closing the app leaves the timer running. After clocking out, add a summary if you want or skip it.
+- Tap **Received Text** or **Sent Text** for a single message. Use **Undo** if you tapped by accident. Use **Batch texts** for multiple messages and **Phone Call**, **Email**, or **Other Work** for those activities.
+- Use **Add forgotten work** to enter an interval or a duration. If you enter only a duration, specify whether any of it was already counted. Choose **Needs review** if you are unsure.
+- Tap **Mileage** to record the distance or both odometer readings. Add travel time separately if it was work time.
+- Open **History**, select a date, and tap an item to correct it or add notes. Clock-in and clock-out notes can be edited separately. Use the standard phone keyboard microphone if your device offers it. Leave out names or details about clients and the contents of messages.
+- Use **Review My Day** to check your sessions, notes, communications and mileage. You can keep editing after completing the review.
+
+## Build a caregiver schedule
+
+Open **Schedule → Caregivers** and add a display name and color. Select a date, tap **Add shift**, and choose times and a caregiver. A shift ending earlier on the clock than it starts continues into the next day. Unassigned shifts remain visible. If you repeat shifts or copy a week, read the preview before saving. Copies of shifts assigned to inactive caregivers appear as unassigned. An overnight shift contributes planned hours on each day it touches. Tap a saved shift to reassign, change, copy or cancel it.
+
+Tap **Start Scheduling Work** to time your own work. Tap **Stop Scheduling Work** when you finish, then add an optional note. If you are also clocked in, overlapping time counts once. Planned caregiver shifts stay in Schedule. Use **Preview weekly Excel schedule** for a separate schedule workbook.
+
+## Prepare and share a timesheet
+
+Open **Reports**, choose the pay period, and tap **Generate Timesheet**. Review the dates, recorded time, estimates and mileage. Resolve questionable entries and finish running timers before marking the report submitted.
+
+Use **Standard timesheet** for the usual employer-facing report. Choose the detailed report or the combined workbook when you want to include supporting notes, and check the preview before sharing. A separate private export contains correction history.
+
+**Generate** saves a workbook in the app. **Save Excel file** gives you a copy at the location you choose. **Share Excel file** opens your phone’s sharing options, including compatible installed email apps. Once you have actually sent it, tap **Mark as submitted**. To make changes after submission, reopen the period and generate a revision. The original can still be opened from Reports.
+
+## Back up and restore
+
+1. Open **Settings → Backup and restore → Create backup**.
+2. Save the file somewhere you can access if your phone is lost. Backups are unencrypted and can contain private notes and reports.
+3. To recover records, choose **Restore from a file**, select a backup, and check the date and record counts. Confirm only when you want to replace the current workspace.
+4. The app saves a safety copy before replacement. Use **Save the safety copy** if you need to keep or restore the previous records. Keep a separate copy if you expect to restore more than once.
+
+Use **Settings → App lock** to set a six-digit PIN and optionally enable biometrics on a supported phone. PIN and biometric settings belong to the current installation. If you forget the PIN and cannot use biometrics, an independently saved backup can be restored into a fresh installation.

@@ -181,10 +181,39 @@ class DashboardDetails extends StatelessWidget {
       final todaysWork = work
           .where((row) => appliesToDay(row, day, now))
           .toList();
-      final totals = calculate(work, day, 1, now).single;
+      final credited = <String, List<int>>{};
+      final totals = calculate(work, day, 1, now, credited: credited).single;
       final activity = ActivityTotals(
         todaysWork.where((row) => row['local_day'] == dayKey(day)).toList(),
       );
+      final groups = {
+        for (final entry in communicationLabels.entries)
+          entry.value: todaysWork
+              .where((row) => row['kind'] == entry.key)
+              .toList(),
+        'Phone call duration': todaysWork
+            .where((row) => (row['kind'] as String).startsWith('call'))
+            .toList(),
+        'Other work activity duration': todaysWork
+            .where((row) => ['manual', 'task'].contains(row['kind']))
+            .toList(),
+      };
+      String? included(List<RowData> records) {
+        final covered = records.fold<int>(0, (sum, row) {
+          if (ongoing(row) ||
+              row['issue'] != null ||
+              row['classification'] == 'review') {
+            return sum;
+          }
+          return sum +
+              (_gross(row, day, now) - (credited[row['id']]?.single ?? 0))
+                  .clamp(0, 864000000);
+        });
+        return covered == 0
+            ? null
+            : '${hours(covered)} already counted elsewhere';
+      }
+
       final trips = tripsBetween(data.trips, day, day);
       final schedule = data.schedule;
       final shifts = schedule.on(day);
@@ -283,44 +312,25 @@ class DashboardDetails extends StatelessWidget {
                   onTap: () =>
                       _records(context, 'Today’s working time', todaysWork),
                 ),
-                for (final entry in communicationLabels.entries)
+                for (final entry in groups.entries)
                   ListTile(
-                    title: Text(entry.value),
-                    trailing: Text('${activity.counts[entry.key] ?? 0}'),
-                    onTap: () => _records(
-                      context,
-                      entry.value,
-                      todaysWork
-                          .where((row) => row['kind'] == entry.key)
-                          .toList(),
+                    title: Text(entry.key),
+                    subtitle: switch (included(entry.value)) {
+                      final String label => Text(label),
+                      _ => null,
+                    },
+                    trailing: Text(
+                      communicationLabels.containsValue(entry.key)
+                          ? '${activity.counts[communicationLabels.entries.firstWhere((label) => label.value == entry.key).key] ?? 0}'
+                          : hours(
+                              entry.value.fold(
+                                0,
+                                (sum, row) => sum + _gross(row, day, now),
+                              ),
+                            ),
                     ),
+                    onTap: () => _records(context, entry.key, entry.value),
                   ),
-                ListTile(
-                  title: const Text('Phone call duration'),
-                  trailing: Text(hours(_gross(todaysWork, day, 'call', now))),
-                  onTap: () => _records(
-                    context,
-                    'Phone calls',
-                    todaysWork
-                        .where(
-                          (row) => (row['kind'] as String).startsWith('call'),
-                        )
-                        .toList(),
-                  ),
-                ),
-                ListTile(
-                  title: const Text('Other work activity duration'),
-                  trailing: Text(hours(_gross(todaysWork, day, 'other', now))),
-                  onTap: () => _records(
-                    context,
-                    'Other work',
-                    todaysWork
-                        .where(
-                          (row) => ['manual', 'task'].contains(row['kind']),
-                        )
-                        .toList(),
-                  ),
-                ),
                 ListTile(
                   title: const Text('Business mileage'),
                   trailing: Text('${miles(mileageUnits(trips))} miles'),
@@ -495,27 +505,19 @@ class DashboardDetails extends StatelessWidget {
   );
 }
 
-int _gross(List<RowData> records, DateTime day, String activity, int now) {
-  return records.fold(0, (total, row) {
-    final kind = row['kind'] as String;
-    if (!(activity == 'call'
-        ? kind.startsWith('call')
-        : ['task', 'manual'].contains(kind))) {
-      return total;
-    }
-    final from = row['start_at'] as int?;
-    if (from == null) return total + (row['seconds'] as int? ?? 0);
-    final zone = row['zone'] as String;
-    final low = from.clamp(
-      midnight(day, zone),
-      midnight(daysAfter(day, 1), zone),
-    );
-    final high = (row['end_at'] as int? ?? now).clamp(
-      low,
-      midnight(daysAfter(day, 1), zone),
-    );
-    return total + (high - low) ~/ 1000;
-  });
+int _gross(RowData row, DateTime day, int now) {
+  final from = row['start_at'] as int?;
+  if (from == null) return row['seconds'] as int? ?? 0;
+  final zone = row['zone'] as String;
+  final low = from.clamp(
+    midnight(day, zone),
+    midnight(daysAfter(day, 1), zone),
+  );
+  final high = (row['end_at'] as int? ?? now).clamp(
+    low,
+    midnight(daysAfter(day, 1), zone),
+  );
+  return high ~/ 1000 - low ~/ 1000;
 }
 
 class DashboardRecords extends StatefulWidget {

@@ -62,6 +62,15 @@ def main():
     if schedule_path.exists():
         schedule, _ = load(schedule_path, ["Weekly schedule", "Scheduled hours"])
         assert "Unassigned" in [str(cell.value) for row in schedule["Weekly schedule"] for cell in row]
+        planned = {row[1]: row[9] for row in schedule["Scheduled hours"].values
+                   if row[1] in ("Alex QA", "Robin edited", "Unassigned")}
+        assert planned == {"Alex QA": timedelta(hours=2), "Robin edited": timedelta(hours=6),
+                           "Unassigned": timedelta(hours=2)}
+        rows = [row for row in schedule["Weekly schedule"].values if row[1] == "Robin edited"]
+        assert len(rows) == 2
+        assert all(row[3] - row[2] == timedelta(days=1) and row[6] == timedelta(hours=3)
+                   for row in rows)
+        print("PASS: weekly schedule dates, overnight hours, caregiver totals and unassigned coverage.")
     print("PASS: workbook structure, formulas, 14 daily figures, week totals, time precision, mileage and supporting detail.")
 
 
