@@ -8,6 +8,8 @@ import 'activities.dart';
 import 'activity_ui.dart';
 import 'guidance.dart';
 import 'main.dart' show PageList;
+import 'mileage.dart';
+import 'mileage_ui.dart';
 import 'review_day.dart';
 import 'store.dart';
 import 'work.dart';
@@ -135,6 +137,7 @@ class WorkHome extends StatefulWidget {
 
 class WorkHomeState extends State<WorkHome> {
   late Future<List<RowData>> records = widget.store.workRecords();
+  late Future<List<RowData>> trips = widget.store.mileageRecords();
   late final Timer tick;
   RowData? lastClockOut;
   String summary = '';
@@ -152,7 +155,10 @@ class WorkHomeState extends State<WorkHome> {
     super.dispose();
   }
 
-  void refresh() => setState(() => records = widget.store.workRecords());
+  void refresh() => setState(() {
+    records = widget.store.workRecords();
+    trips = widget.store.mileageRecords();
+  });
 
   Future<void> toggle(bool active) async {
     setState(() => busy = true);
@@ -317,6 +323,17 @@ class WorkHomeState extends State<WorkHome> {
           ],
           if (daily.review > 0)
             Text('${daily.review} entries today need review in History.'),
+          GuidedTarget(
+            'mileage',
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await editMileage(context, widget.store, civil(local));
+                if (mounted) refresh();
+              },
+              icon: const Icon(Icons.directions_car_outlined),
+              label: const Text('Mileage'),
+            ),
+          ),
           QuickActivities(
             store: widget.store,
             day: civil(local),
@@ -355,7 +372,12 @@ class WorkHomeState extends State<WorkHome> {
               subtitle: Text(
                 '${dayLabel(start)} – ${dayLabel(daysAfter(start, 13))}',
               ),
-              trailing: Text(hours(period)),
+              trailing: FutureBuilder(
+                future: trips,
+                builder: (context, snapshot) => Text(
+                  '${hours(period)}\n${miles(mileageUnits(tripsBetween(snapshot.data ?? [], start, daysAfter(start, 13))))} miles',
+                ),
+              ),
               onTap: widget.openReports,
             ),
           ),
@@ -372,8 +394,9 @@ String liveLabel(int seconds) => [
 ].map((number) => number.toString().padLeft(2, '0')).join(':');
 
 class WorkHistory extends StatefulWidget {
-  const WorkHistory({super.key, required this.store});
+  const WorkHistory({super.key, required this.store, required this.settings});
   final Store store;
+  final Preferences settings;
   @override
   State<WorkHistory> createState() => _WorkHistoryState();
 }
@@ -381,8 +404,12 @@ class WorkHistory extends StatefulWidget {
 class _WorkHistoryState extends State<WorkHistory> {
   DateTime day = civil(DateTime.now());
   late Future<List<RowData>> records = widget.store.workRecords();
+  late Future<List<RowData>> trips = widget.store.mileageRecords();
 
-  void refresh() => setState(() => records = widget.store.workRecords());
+  void refresh() => setState(() {
+    records = widget.store.workRecords();
+    trips = widget.store.mileageRecords();
+  });
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<RowData>>(
@@ -455,6 +482,53 @@ class _WorkHistoryState extends State<WorkHistory> {
             },
             icon: const Icon(Icons.add),
             label: const Text('Add forgotten work'),
+          ),
+          FutureBuilder(
+            future: trips,
+            builder: (context, snapshot) {
+              final today = tripsBetween(snapshot.data ?? [], day, day);
+              return Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      title: const Text('Business mileage'),
+                      trailing: Text('${miles(mileageUnits(today))} miles'),
+                      onTap: () async {
+                        await Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => MileageHistory(
+                              store: widget.store,
+                              settings: widget.settings,
+                              day: day,
+                            ),
+                          ),
+                        );
+                        if (mounted) refresh();
+                      },
+                    ),
+                    for (final trip in today)
+                      ListTile(
+                        title: Text('${miles(trip['units'] as int)} miles'),
+                        subtitle: Text(trip['note'] as String),
+                        onTap: () async {
+                          if (await showTrip(context, widget.store, trip) &&
+                              mounted) {
+                            refresh();
+                          }
+                        },
+                      ),
+                    TextButton(
+                      onPressed: () async {
+                        await editMileage(context, widget.store, day);
+                        if (mounted) refresh();
+                      },
+                      child: const Text('Add a trip'),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
           if (dayRows.isEmpty) const Text('No work recorded for this day.'),
           for (final row in dayRows)

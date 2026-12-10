@@ -5,7 +5,7 @@ import 'guidance.dart';
 import 'store.dart';
 import 'work_ui.dart';
 
-const version = '0.3.0';
+const version = '0.4.0';
 const destinations = ['Home', 'History', 'Reports', 'Settings'];
 const weekdayNames = [
   'Monday',
@@ -258,7 +258,7 @@ class _WorkspaceState extends State<Workspace> {
                 settings: widget.settings,
                 openReports: () => setState(() => page = 2),
               ),
-              1 => WorkHistory(store: widget.store),
+              1 => WorkHistory(store: widget.store, settings: widget.settings),
               2 => PageList(
                 children: [
                   const Text('Current pay period'),

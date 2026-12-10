@@ -86,6 +86,13 @@ const lessons = [
       'Review My Day walks you through missing work, notes and activity totals. You can still make changes after the review.',
     ),
   ]),
+  Lesson('Record business mileage', [
+    LessonStep(
+      'Home',
+      'mileage',
+      'Open Mileage, then enter the distance or two odometer readings. Travel time is a separate choice after saving.',
+    ),
+  ]),
 ];
 
 List<LessonStep> stepsFor(String? title) => [

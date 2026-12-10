@@ -4,6 +4,8 @@ import 'activities.dart';
 import 'activity_ui.dart';
 import 'calendar.dart';
 import 'main.dart' show PageList;
+import 'mileage.dart';
+import 'mileage_ui.dart';
 import 'store.dart';
 import 'work.dart';
 import 'work_ui.dart';
@@ -137,6 +139,21 @@ class _DayReviewState extends State<DayReview> {
                 title: const Text('Combined working time'),
                 trailing: Text(hours(totals.combined)),
               ),
+              ListTile(
+                title: const Text('Business mileage'),
+                trailing: Text(
+                  '${miles(mileageUnits(tripsBetween(mileage, day, day)))} miles',
+                ),
+              ),
+              action(
+                'Add a missed trip',
+                () => editMileage(context, store, day),
+              ),
+              for (final trip in tripsBetween(mileage, day, day))
+                action(
+                  '${miles(trip['units'] as int)} miles • Review trip',
+                  () => showTrip(context, store, trip),
+                ),
               if (totals.review > 0 || totals.active > 0)
                 Text(
                   '${totals.review} entries need review. ${totals.active} timers are still running.',
