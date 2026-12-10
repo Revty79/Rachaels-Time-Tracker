@@ -36,7 +36,16 @@ String _escape(String input) => input.runes
     )
     .join();
 
-enum ExcelFormat { text, date, duration, miles, clock, wrap, shortDate }
+enum ExcelFormat {
+  text,
+  date,
+  duration,
+  miles,
+  clock,
+  wrap,
+  shortDate,
+  timeNote,
+}
 
 enum RowStyle { plain, alternate, heading, subtotal, title, total }
 
@@ -217,7 +226,9 @@ String _styles() {
           : 'right';
       out.write(
         '<xf numFmtId="$code" fontId="$font" fillId="$fill" borderId="$border" xfId="0" applyNumberFormat="1" applyAlignment="1">'
-        '<alignment horizontal="$alignment" vertical="center"${style == RowStyle.heading || format == ExcelFormat.wrap ? ' wrapText="1"' : ''}/></xf>',
+        '<alignment horizontal="$alignment" vertical="center"'
+        '${style == RowStyle.heading || format == ExcelFormat.wrap || format == ExcelFormat.timeNote ? ' wrapText="1"' : ''}'
+        '${format == ExcelFormat.timeNote ? ' indent="1"' : ''}/></xf>',
       );
     }
   }
@@ -294,14 +305,16 @@ void _heading(
   sheet.row([
     'Employee',
     data.employee,
+    null,
     'Generated',
     ExcelValue.date(generated, compact: true),
   ]);
-  sheet.row(['Employer', data.employer, 'Revision', revision]);
+  sheet.row(['Employer', data.employer, null, 'Revision', revision]);
   sheet.row([
     'Pay period begins',
     ExcelValue.date(data.first, compact: true),
-    'Ends',
+    null,
+    'Pay period ends',
     ExcelValue.date(data.last, compact: true),
   ]);
   if (data.needsReview) {
@@ -316,17 +329,26 @@ ExcelSheet _timesheet(
   DateTime generated,
   String comments,
 ) {
-  final sheet = ExcelSheet('Timesheet', [30, 27, 24, 24, 19], singlePage: true);
+  final sheet = ExcelSheet('Timesheet', [
+    26,
+    18,
+    19,
+    19,
+    67,
+    15,
+  ], singlePage: true);
   _heading(sheet, 'Biweekly timesheet', data, practice, revision, generated);
   sheet.heading([
     'Reporting date',
     'Actual recorded time',
-    'Additional estimated time',
+    'Additional activity time',
     'Combined working time',
+    'Time details',
     'Business miles',
   ]);
   final subtotalRows = <int>[];
   final days = data.days;
+  final details = data.timeDetails();
   for (final (from, end) in data.weeks) {
     final firstRow = sheet.next;
     for (var i = from; i < end; i++) {
@@ -334,13 +356,19 @@ ExcelSheet _timesheet(
       final row = sheet.next;
       final actual = daily['actual'] as int;
       final estimate = daily['estimated'] as int;
-      sheet.row([
-        ExcelValue.date(excelDay(daily)),
-        ExcelValue.time(actual),
-        ExcelValue.time(estimate),
-        ExcelValue.time(actual + estimate, 'SUM(C$row:D$row)'),
-        ExcelValue.distance(daily['miles'] as int),
-      ], style: i.isOdd ? RowStyle.alternate : RowStyle.plain);
+      final note = details[daily['day']] ?? '';
+      sheet.row(
+        [
+          ExcelValue.date(excelDay(daily)),
+          ExcelValue.time(actual),
+          ExcelValue.time(estimate),
+          ExcelValue.time(actual + estimate, 'SUM(C$row:D$row)'),
+          ExcelValue(note, ExcelFormat.timeNote),
+          ExcelValue.distance(daily['miles'] as int),
+        ],
+        style: i.isOdd ? RowStyle.alternate : RowStyle.plain,
+        height: _height(note, 65),
+      );
     }
     final lastRow = sheet.next - 1;
     subtotalRows.add(sheet.next);
@@ -353,7 +381,8 @@ ExcelSheet _timesheet(
         ExcelValue.time(sum('actual'), formula('C')),
         ExcelValue.time(sum('estimated'), formula('D')),
         ExcelValue.time(sum('actual') + sum('estimated'), formula('E')),
-        ExcelValue.distance(sum('miles'), formula('F')),
+        '',
+        ExcelValue.distance(sum('miles'), formula('G')),
       ],
       style: RowStyle.subtotal,
       height: 17,
@@ -367,7 +396,8 @@ ExcelSheet _timesheet(
       ExcelValue.time(data.total('actual'), rollup('C')),
       ExcelValue.time(data.total('estimated'), rollup('D')),
       ExcelValue.time(data.combined, rollup('E')),
-      ExcelValue.distance(data.total('miles'), rollup('F')),
+      '',
+      ExcelValue.distance(data.total('miles'), rollup('G')),
     ],
     style: RowStyle.total,
     height: 20,
@@ -409,7 +439,7 @@ ExcelSheet _activity(
     26,
     12,
     12,
-    12,
+    19,
     12,
     15,
     15,
@@ -425,7 +455,7 @@ ExcelSheet _activity(
     generated,
   );
   sheet.row([
-    'Activity durations can overlap. Use the Timesheet totals for combined working time.',
+    'Message columns show counts. Activity durations can overlap. Use the Timesheet for combined working time.',
   ]);
   sheet.heading([
     'Reporting date',
@@ -488,12 +518,12 @@ ExcelSheet _supporting(
     25,
     24,
     16,
-    16,
+    19,
     12,
+    16,
     14,
     14,
-    14,
-    14,
+    18,
     12,
     20,
     56,
@@ -507,18 +537,18 @@ ExcelSheet _supporting(
     generated,
   );
   sheet.row([
-    'Counted actual and estimated time reconcile to the timesheet. The recorded duration may include overlap.',
+    'Recorded time and additional activity time match the timesheet. Activity durations may overlap.',
   ]);
   sheet.heading([
     'Reporting date',
     'Activity / category',
     'Start',
     'End',
-    'Quantity',
-    'Estimate each',
-    'Recorded duration',
-    'Counted actual',
-    'Counted estimate',
+    'Message count',
+    'Time per message',
+    'Activity duration',
+    'Recorded time',
+    'Additional activity time',
     'Business miles',
     'Status',
     'Work notes',
@@ -538,7 +568,7 @@ ExcelSheet _supporting(
         ExcelValue(label, ExcelFormat.wrap),
         ExcelValue.clock(row['start'] as String?),
         ExcelValue.clock(row['end'] as String?),
-        row['quantity'],
+        communicationLabels.containsKey(row['kind']) ? row['quantity'] : null,
         if (row['estimate'] == null)
           null
         else

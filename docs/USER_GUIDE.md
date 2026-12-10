@@ -28,7 +28,11 @@ Open **Reports**, choose the pay period, and tap **Generate Timesheet**. Review 
 
 Use **Standard timesheet** for the usual employer-facing report. Choose the detailed report or the combined workbook when you want to include supporting notes, and check the preview before sharing. A separate private export contains correction history.
 
-**Generate** saves a workbook in **Reports → Saved reports**. Choose **Send timesheet** on a completed report and select your email app. The app passes the Excel attachment and suggests a subject and message. Add your employer’s address and send it from your email app. **Save a copy** lets you pick a folder for a separate Excel file. Once you have sent it, tap **Mark as submitted**. To make changes after submission, reopen the period and generate a revision. The original can still be opened from Reports.
+**Generate** stores a workbook under **Reports → Saved reports** and opens **Preview Timesheet**. Check **Pay period begins** and **Pay period ends** before sending. The daily **Time details** column lists the clocked intervals and credited activity time. Message counts appear in the activity summary and supporting detail. **Additional activity time** shows work credited separately from recorded time.
+
+Choose **Email or Share Timesheet** and select your email app if it appears. The app offers the Excel attachment with a suggested subject and message. Enter your employer’s address and send it from your email app. You can also select **Save a Copy**, choose a folder, and attach the saved file yourself. The app shows the save location. On Windows, **Open in spreadsheet app** opens that copy in the installed app associated with Excel files.
+
+Once you have sent it, choose **Mark as Submitted**. To make changes after submission, reopen the period and generate a revision. The original can still be opened from Reports.
 
 ## Back up and restore
 
@@ -37,4 +41,4 @@ Use **Standard timesheet** for the usual employer-facing report. Choose the deta
 3. To recover records, choose **Restore from a file**, select a backup, and check the date and record counts. Confirm only when you want to replace the current workspace.
 4. The app saves a safety copy before replacement. Use **Save the safety copy** if you need to keep or restore the previous records. Keep a separate copy if you expect to restore more than once.
 
-Use **Settings → App lock** to set a six-digit PIN and optionally enable biometrics on a supported phone. PIN and biometric settings belong to the current installation. If you forget the PIN and cannot use biometrics, an independently saved backup can be restored into a fresh installation.
+Use **Settings → App lock** to set a six-digit PIN and optionally enable biometrics on a supported phone or Windows Hello on a Windows computer. PIN and biometric settings belong to the current installation. If you forget the PIN and cannot use device authentication, an independently saved backup can be restored into a fresh installation.

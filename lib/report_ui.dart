@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -150,7 +151,7 @@ class _ReportPageState extends State<ReportPage> {
               'timesheet',
               child: FilledButton.icon(
                 icon: const Icon(Icons.description_outlined),
-                label: const Text('Generate Timesheet'),
+                label: const Text('Preview Timesheet'),
                 onPressed: () async {
                   await Navigator.push<void>(
                     context,
@@ -302,7 +303,7 @@ Widget reportTotals(ReportSnapshot report) => Card(
         trailing: Text(hours(report.total('actual'))),
       ),
       ListTile(
-        title: const Text('Additional estimated time'),
+        title: const Text('Additional activity time'),
         trailing: Text(hours(report.total('estimated'))),
       ),
       ListTile(
@@ -317,10 +318,11 @@ Widget reportTotals(ReportSnapshot report) => Card(
   ),
 );
 
-Widget _dayTile(RowData row) => ListTile(
+Widget _dayTile(RowData row, {String? details}) => ListTile(
   title: Text(dayLabel(excelDay(row))),
   subtitle: Text(
-    'Actual ${hours(row['actual'] as int)} • Estimated ${hours(row['estimated'] as int)}',
+    'Recorded ${hours(row['actual'] as int)} • Additional ${hours(row['estimated'] as int)}'
+    '${details == null ? '' : '\n$details'}',
   ),
   trailing: Text('${miles(row['miles'] as int)} mi'),
 );
@@ -506,9 +508,7 @@ class _ReportFlowState extends State<ReportFlow> {
                   : step == 5
                   ? generate
                   : () => setState(() => step++),
-              child: Text(
-                step == 5 ? 'Generate and preview Excel' : 'Continue',
-              ),
+              child: Text(step == 5 ? 'Preview Timesheet' : 'Continue'),
             ),
             if (step > 0)
               OutlinedButton(
@@ -572,6 +572,7 @@ class _ReportPreviewState extends State<ReportPreview> {
   Widget build(BuildContext context) {
     final report = widget.snapshot;
     final archive = widget.archived;
+    final timeDetails = report.timeDetails();
     final canSendTimesheet =
         archive.layout != ReportLayout.supporting && !report.needsReview;
     final dates = '${dayKey(report.first)} to ${dayKey(report.last)}';
@@ -588,7 +589,14 @@ class _ReportPreviewState extends State<ReportPreview> {
     );
     return Scaffold(
       appBar: AppBar(
-        title: Text(practiceTitle(widget.store, 'Report preview')),
+        title: Text(
+          practiceTitle(
+            widget.store,
+            archive.layout == ReportLayout.supporting
+                ? 'Report preview'
+                : 'Preview Timesheet',
+          ),
+        ),
       ),
       body: PageList(
         children: [
@@ -597,7 +605,9 @@ class _ReportPreviewState extends State<ReportPreview> {
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           Text(
-            '${report.employee} • ${dayLabel(report.first)} – ${dayLabel(report.last)}\nRevision ${archive.revision}',
+            '${report.employee} • Revision ${archive.revision}\n'
+            'Pay period begins ${dayLabel(report.first)}\n'
+            'Pay period ends ${dayLabel(report.last)}',
           ),
           if (report.needsReview)
             const Text(
@@ -613,7 +623,10 @@ class _ReportPreviewState extends State<ReportPreview> {
           if (archive.layout != ReportLayout.supporting)
             ExpansionTile(
               title: const Text('Daily timesheet'),
-              children: report.days.map(_dayTile).toList(),
+              children: [
+                for (final row in report.days)
+                  _dayTile(row, details: timeDetails[row['day']]),
+              ],
             ),
           if (archive.layout != ReportLayout.standard)
             ExpansionTile(
@@ -632,7 +645,9 @@ class _ReportPreviewState extends State<ReportPreview> {
                     subtitle: Text(
                       [
                         if (row['status'] != null)
-                          '${row['status']} • Actual ${hours(row['actual'] as int)} • Estimate ${hours(row['estimated'] as int)}',
+                          '${row['status']} • Recorded ${hours(row['actual'] as int)} • Additional ${hours(row['estimated'] as int)}',
+                        if (communicationLabels.containsKey(row['kind']))
+                          'Message count ${row['quantity']}',
                         if (row['miles'] != 0)
                           '${miles(row['miles'] as int)} miles',
                         if ((row['notes'] as String).isNotEmpty)
@@ -658,7 +673,7 @@ class _ReportPreviewState extends State<ReportPreview> {
             ),
             OutlinedButton(
               onPressed: busy ? null : submit,
-              child: const Text('Mark as submitted'),
+              child: const Text('Mark as Submitted'),
             ),
           ],
         ],
@@ -689,6 +704,7 @@ class ExportButtons extends StatefulWidget {
 
 class _ExportButtonsState extends State<ExportButtons> {
   bool busy = false;
+  String? savedPath;
   Future<void> export(bool share) async {
     setState(() => busy = true);
     try {
@@ -702,13 +718,18 @@ class _ExportButtonsState extends State<ExportButtons> {
         );
       } else {
         final saved = await saveFile(widget.filename, widget.bytes);
-        if (saved && mounted) feedback(context, 'File saved.');
+        if (saved != null && mounted) {
+          setState(() => savedPath = saved);
+          feedback(context, 'Saved to ${fileSaveLocation(saved)}.');
+        }
       }
     } catch (error) {
       if (mounted) {
         feedback(
           context,
-          'The file could not be opened for ${share ? 'sharing' : 'saving'}. Try again.',
+          share && Platform.isWindows
+              ? 'Windows could not open sharing. Save a copy and attach it in your email app.'
+              : 'The file could not be opened for ${share ? 'sharing' : 'saving'}. Try again.',
         );
       }
     } finally {
@@ -727,10 +748,10 @@ class _ExportButtonsState extends State<ExportButtons> {
           FilledButton.icon(
             icon: const Icon(Icons.mail_outline),
             onPressed: busy ? null : () => export(true),
-            label: const Text('Send timesheet'),
+            label: const Text('Email or Share Timesheet'),
           ),
           const Text(
-            'Choose your email app. Add your employer’s address and send it there.',
+            'Choose your email app from the sharing menu. Add your employer’s address and send it there.',
           ),
           const SizedBox(height: 8),
         ],
@@ -741,7 +762,7 @@ class _ExportButtonsState extends State<ExportButtons> {
             OutlinedButton.icon(
               icon: const Icon(Icons.save_alt),
               onPressed: busy ? null : () => export(false),
-              label: Text(timesheet ? 'Save a copy' : 'Save Excel file'),
+              label: const Text('Save a Copy'),
             ),
             if (!timesheet && showShare)
               FilledButton.tonalIcon(
@@ -751,11 +772,33 @@ class _ExportButtonsState extends State<ExportButtons> {
               ),
           ],
         ),
+        if (savedPath case final file?) ...[
+          const SizedBox(height: 6),
+          SelectableText('Saved to ${fileSaveLocation(file)}'),
+          if (Platform.isWindows)
+            TextButton.icon(
+              onPressed: () async {
+                try {
+                  if (await openSpreadsheet(file)) return;
+                } catch (_) {
+                  // The selected copy is still available to open manually.
+                }
+                if (context.mounted) {
+                  feedback(
+                    context,
+                    'Windows could not open this spreadsheet. Find it at $file.',
+                  );
+                }
+              },
+              icon: const Icon(Icons.open_in_new),
+              label: const Text('Open in spreadsheet app'),
+            ),
+        ],
         if (widget.allowShare && widget.store.practice)
           Text(
             timesheet
-                ? 'In your regular records, Send timesheet opens your phone’s sharing options.'
-                : 'In your regular records, Share Excel file opens your phone’s sharing options.',
+                ? 'In your regular records, Email or Share Timesheet opens your device’s sharing options.'
+                : 'In your regular records, Share Excel file opens your device’s sharing options.',
           ),
       ],
     );

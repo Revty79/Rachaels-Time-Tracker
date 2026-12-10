@@ -11,6 +11,8 @@ void main() {
   testWidgets('setup can go back, resume and reach each destination', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(540, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     sqfliteFfiInit();
     final directory = Directory.systemTemp.createTempSync();
     final store = await tester.runAsync(
@@ -66,16 +68,21 @@ void main() {
     await tap('Continue');
     await tap('Continue');
     await tap('Finish setup');
-    for (final label in [
-      'Schedule',
-      'History',
-      'Reports',
-      'Settings',
-      'Home',
-    ]) {
-      await tester.tap(find.widgetWithText(NavigationDestination, label));
-      await settle();
-      expect(find.widgetWithText(AppBar, label), findsOneWidget);
+    for (final size in [const Size(540, 760), const Size(980, 620)]) {
+      await tester.binding.setSurfaceSize(size);
+      await tester.pump();
+      for (final label in [
+        'Schedule',
+        'History',
+        'Reports',
+        'Settings',
+        'Home',
+      ]) {
+        await tester.tap(find.widgetWithText(NavigationDestination, label));
+        await settle();
+        expect(find.widgetWithText(AppBar, label), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: '$label at $size');
+      }
     }
 
     expect(find.text('Received Text'), findsNothing);

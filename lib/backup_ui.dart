@@ -41,9 +41,12 @@ class _BackupPageState extends State<BackupPage> {
     final bytes = safety
         ? await File(backups.safetyPath).readAsBytes()
         : await backups.create();
-    if (await saveFile(name, bytes)) {
+    final saved = await saveFile(name, bytes);
+    if (saved != null) {
       await backups.log(safety ? 'saved safety backup' : 'exported');
-      if (mounted) feedback(context, 'Backup saved.');
+      if (mounted) {
+        feedback(context, 'Backup saved to ${fileSaveLocation(saved)}.');
+      }
     }
   }
 
@@ -94,7 +97,7 @@ class _BackupPageState extends State<BackupPage> {
           style: Theme.of(context).textTheme.headlineSmall,
         ),
         const Text(
-          'Backups include settings, work, mileage, schedules, corrections and saved reports. Save one somewhere you can reach if you lose or replace this phone.',
+          'Backups include settings, work, mileage, schedules, corrections and saved reports. Save one somewhere you can reach if you lose or replace this device.',
         ),
         const Text(
           'Backups contain private work information and are unencrypted. Choose a location you trust.',

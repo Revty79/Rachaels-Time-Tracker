@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart'
+    show databaseFactoryFfi, sqfliteFfiInit;
 import 'package:uuid/uuid.dart';
 
 import 'calendar.dart';
@@ -62,8 +64,12 @@ class Store {
     String? directory,
     DatabaseFactory? factory,
   }) async {
-    final backend = factory ?? databaseFactory;
-    final folder = directory ?? await backend.getDatabasesPath();
+    final windows = Platform.isWindows && factory == null;
+    if (windows) sqfliteFfiInit();
+    final backend = factory ?? (windows ? databaseFactoryFfi : databaseFactory);
+    final folder =
+        directory ??
+        (windows ? _windowsFolder() : await backend.getDatabasesPath());
     if (Platform.isIOS && directory == null && factory == null) {
       await const MethodChannel(
         'rachaels_timeclock/storage',
@@ -85,6 +91,14 @@ class Store {
       ),
     );
     return Store(db, practice: practice);
+  }
+
+  static String _windowsFolder() {
+    final localData = Platform.environment['LOCALAPPDATA'];
+    if (localData == null || localData.isEmpty) {
+      throw StateError('Windows local application storage is unavailable.');
+    }
+    return path.join(localData, 'RachaelsTimeclock');
   }
 
   static Future<void> migrate(Database db, int from, int to) async {

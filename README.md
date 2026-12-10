@@ -9,8 +9,12 @@ Open the signed APK in the `release/` folder on an Android device running Androi
 For a USB-connected test device, install with:
 
 ```powershell
-adb install -r release/Rachaels_Timeclock_1.0.0_Android.apk
+adb install -r release/Rachaels_Timeclock_1.0.1_Android.apk
 ```
+
+## Open the portable Windows build
+
+Extract all of `release/Rachaels_Timeclock_1.0.1_Windows_x64.zip`, then double-click `RachaelsTimeclock.exe` in the extracted folder. Keep its DLLs and `data` folder beside it. Windows stores actual and Practice Mode records in separate SQLite files under `%LOCALAPPDATA%\RachaelsTimeclock`. Use **Settings → Backup and restore** to move records to another computer.
 
 ## Build from source
 
@@ -21,7 +25,10 @@ flutter pub get
 flutter analyze
 flutter test --reporter expanded
 flutter build apk --release
+flutter build windows --release
 ```
+
+The Windows build uses the Visual Studio Desktop development with C++ workload. The portable archive bundles the output from `build/windows/x64/runner/Release` and the Visual C++ runtime DLLs.
 
 For the Windows SQLite tests, put a compatible x64 `sqlite3.dll` directory on `PATH` before `flutter test`. The verification machine used the bundled SQLite DLL in `C:\Python314\DLLs`. After the Flutter tests generate fictional samples, use `python -m pip install openpyxl` and `python tool/verify_workbooks.py` to independently check them. Sample outputs are written under `build/qa/`.
 
@@ -36,12 +43,13 @@ keyPassword=your-key-password
 
 The release build uses that signing configuration when supplied. Builds without it use the Android debug certificate for development. Keep the private signing key and credentials outside Git. The application's ID is `com.rachaelstimeclock.rachaels_timeclock`.
 
-The iOS source is included. Building for an iPhone requires macOS, Xcode, CocoaPods as needed, and Apple signing. The Windows verification environment could build Android only.
+The iOS source is included. Building for an iPhone requires macOS, Xcode, CocoaPods as needed, and Apple signing.
 
 ## Project documentation
 
 - [Using the app](docs/USER_GUIDE.md)
 - [Database and migration reference](docs/DATABASE.md)
+- [V1.0.1 Windows and Android completion report](docs/COMPLETION_1.0.1.md)
 - [V1.0.0 release and completion report](docs/COMPLETION.md)
 
 ## Dependencies

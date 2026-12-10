@@ -497,7 +497,7 @@ class DashboardDetails extends StatelessWidget {
           FilledButton.tonalIcon(
             onPressed: openTimesheet,
             icon: const Icon(Icons.summarize_outlined),
-            label: const Text('Generate Timesheet'),
+            label: const Text('Preview Timesheet'),
           ),
         ],
       );

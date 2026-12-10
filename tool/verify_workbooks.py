@@ -29,10 +29,21 @@ def totals(sheet, label):
     return next(list(row) for row in sheet.values if row[1] == label)
 
 
+def check_employer_wording(workbook, first):
+    for sheet in workbook:
+        period = totals(sheet, "Pay period begins")
+        assert period[2] == first
+        assert period[4:6] == ["Pay period ends", first + timedelta(days=13)]
+        for row in sheet.values:
+            assert all("estimated" not in str(value).casefold() for value in row)
+
+
 def main():
     output = Path("build/qa")
     standard, formula = load(output / "standard.xlsx", ["Timesheet", "Activity summary"])
     supporting, _ = load(output / "supporting.xlsx", ["Timesheet", "Activity summary", "Supporting work"])
+    for workbook in (standard, supporting):
+        check_employer_wording(workbook, datetime(2026, 12, 9))
     day_rows = [row for row in standard["Timesheet"].values if isinstance(row[1], datetime)]
     assert [row[1] for row in day_rows] == [datetime(2026, 12, 9) + timedelta(days=i) for i in range(14)]
     predicted_actual = [7200] * 14
@@ -45,17 +56,28 @@ def main():
     assert [r[2].total_seconds() for r in day_rows] == predicted_actual
     assert [r[3].total_seconds() for r in day_rows] == predicted_estimate
     assert [r[4].total_seconds() for r in day_rows] == [a + b for a, b in zip(predicted_actual, predicted_estimate)]
-    assert [r[5] for r in day_rows] == [20] + [0] * 13
+    assert [r[6] for r in day_rows] == [20] + [0] * 13
+    assert "Clocked 09:00–11:00 (2:00)" in day_rows[0][5]
+    assert "Calls 0:15" in day_rows[0][5]
+    assert "Texts received (6) 0:14" in day_rows[2][5]
+    assert "Emails received" not in day_rows[2][5]
+    activity = next(row for row in standard["Activity summary"].values if row[1] == day_rows[2][1])
+    assert activity[2:6] == (6, 1, 1, 1)
     weeks = [r for r in standard["Timesheet"].values if isinstance(r[1], str) and r[1].endswith("workweek subtotal")]
     weeks += [r for r in standard["Timesheet"].values if r[1] == "Workweek subtotal"]
     assert Counter(r[2].total_seconds() for r in weeks) == Counter(sum(predicted_actual[a:b]) for a, b in [(0, 5), (5, 12), (12, 14)])
     total = totals(standard["Timesheet"], "Pay-period total")
-    assert total[2:6] == [timedelta(seconds=104700), timedelta(seconds=1140), timedelta(seconds=105840), 20]
-    assert all(isinstance(value, str) and value.startswith("=SUM(") for value in totals(formula["Timesheet"], "Pay-period total")[2:6])
+    assert total[2:5] == [timedelta(seconds=104700), timedelta(seconds=1140), timedelta(seconds=105840)]
+    assert total[6] == 20
+    formula_total = totals(formula["Timesheet"], "Pay-period total")
+    assert all(isinstance(formula_total[i], str) and formula_total[i].startswith("=SUM(") for i in (2, 3, 4, 6))
     detail = supporting["Supporting work"]
     total_detail = totals(detail, "Pay-period total")
-    assert total_detail[8:11] == [total[2], total[3], total[5]]
+    assert total_detail[8:11] == [total[2], total[3], total[6]]
     raw = list(detail.values)
+    texts = [row for row in raw if row[1] == day_rows[2][1] and row[2] == "Received text"]
+    assert sum(row[5] for row in texts) == 6
+    assert sum((row[9] for row in texts), timedelta()) == timedelta(minutes=14)
     assert any(isinstance(row[-1], str) and "Updated overnight coverage summary" in row[-1] for row in raw)
     assert not any("Updated overnight coverage summary" in str(row) for sheet in standard for row in sheet.values)
     schedule_path = output / "schedule.xlsx"

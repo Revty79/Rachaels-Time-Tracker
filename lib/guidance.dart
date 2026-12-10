@@ -47,7 +47,7 @@ const lessons = [
     LessonStep(
       'Home',
       'pay_period',
-      'Expand your current pay period to see time, miles and submission status. Use Generate Timesheet to start a report.',
+      'Expand your current pay period to see time, miles and submission status. Use Preview Timesheet to start a report.',
     ),
   ]),
   Lesson('Forgotten work, corrections and notes', [
@@ -114,7 +114,7 @@ const lessons = [
     LessonStep(
       'Reports',
       'timesheet',
-      'Review the daily and weekly totals, then open Generate Timesheet to check the dates, time and mileage.',
+      'Review the daily and weekly totals, then open Preview Timesheet to check the dates, time and mileage.',
     ),
     LessonStep(
       'Reports',
@@ -124,7 +124,7 @@ const lessons = [
     LessonStep(
       'Reports',
       'timesheet',
-      'On the preview you can save a practice file and try marking the report submitted. In real mode, sharing opens your phone’s sharing options.',
+      'On the preview you can save a practice file and try marking the report submitted. In regular records, Email or Share Timesheet opens your device’s sharing options.',
     ),
   ]),
   Lesson('Build a caregiver schedule', [
@@ -168,7 +168,7 @@ const lessons = [
     LessonStep(
       'Settings',
       'backup',
-      'Open Backup and restore. Use Create backup and choose where to save the practice copy. Keep real backups somewhere you can reach if you lose your phone.',
+      'Open Backup and restore. Use Create backup and choose where to save the practice copy. Keep real backups somewhere you can reach if you lose your device.',
     ),
     LessonStep(
       'Settings',

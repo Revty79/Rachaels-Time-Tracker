@@ -196,6 +196,98 @@ class ReportSnapshot {
           : byDay;
     });
   }
+
+  /// Explains the credited time using activity labels without including private notes.
+  Map<String, String> timeDetails() {
+    final byDay = <String, List<RowData>>{};
+    for (final record in detailRows()) {
+      (byDay[record['day'] as String] ??= []).add(record);
+    }
+
+    return {
+      for (final day in days)
+        day['day'] as String: _describeTime(
+          byDay[day['day']] ?? const [],
+          needsReview: (day['review'] as int) > 0 || (day['active'] as int) > 0,
+        ),
+    };
+  }
+}
+
+String _describeTime(List<RowData> records, {required bool needsReview}) {
+  final sessions = <String>[];
+  final actual = <String, int>{};
+  final additional = <String, int>{};
+  final messageCounts = <String, int>{};
+  for (final record in records) {
+    final kind = record['kind'];
+    final category = record['category'];
+    final label = switch (kind) {
+      'clock' => 'Clocked work',
+      'text_in' => 'Texts received',
+      'text_out' => 'Texts sent',
+      'email_in' => 'Emails received',
+      'email_out' => 'Emails sent',
+      'call_in' || 'call_out' => 'Calls',
+      _ =>
+        workCategories.contains(category) ? category as String : 'Other work',
+    };
+    final recorded = record['actual'] as int;
+    final estimated = record['estimated'] as int;
+    final start = record['start'] as String?;
+    final end = record['end'] as String?;
+    if (recorded > 0 && kind == 'clock' && start != null && end != null) {
+      sessions.add(
+        'Clocked ${_shortClock(start)}–${_shortClock(end)} (${_timeValue(recorded)})',
+      );
+    } else if (recorded > 0) {
+      actual.update(
+        label,
+        (value) => value + recorded,
+        ifAbsent: () => recorded,
+      );
+    }
+    if (estimated > 0) {
+      additional.update(
+        label,
+        (value) => value + estimated,
+        ifAbsent: () => estimated,
+      );
+      if (communicationLabels.containsKey(kind)) {
+        final count = record['quantity'] as int;
+        messageCounts.update(
+          label,
+          (value) => value + count,
+          ifAbsent: () => count,
+        );
+      }
+    }
+  }
+  final actualParts = [
+    ...sessions,
+    for (final entry in actual.entries)
+      '${entry.key} ${_timeValue(entry.value)}',
+  ];
+  final additionalParts = [
+    for (final entry in additional.entries)
+      '${entry.key}${messageCounts[entry.key] == null ? '' : ' (${messageCounts[entry.key]})'} ${_timeValue(entry.value)}',
+  ];
+  return [
+    if (actualParts.isNotEmpty) actualParts.join(' • '),
+    if (additionalParts.isNotEmpty) additionalParts.join(' • '),
+    if (needsReview) 'Entries pending review',
+    if (actualParts.isEmpty && additionalParts.isEmpty && !needsReview)
+      'No working time recorded',
+  ].join('\n');
+}
+
+String _shortClock(String time) =>
+    time.endsWith(':00') ? time.substring(0, 5) : time;
+
+String _timeValue(int seconds) {
+  final minutes = (seconds ~/ 60 % 60).toString().padLeft(2, '0');
+  final remainder = seconds % 60;
+  return '${seconds ~/ 3600}:$minutes${remainder == 0 ? '' : ':${remainder.toString().padLeft(2, '0')}'}';
 }
 
 typedef MakeWorkbook =

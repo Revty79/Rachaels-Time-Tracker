@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 
@@ -90,7 +91,9 @@ class AppLock {
 
   Future<bool> biometricAvailable() async {
     try {
-      return (await LocalAuthentication().getAvailableBiometrics()).isNotEmpty;
+      final auth = LocalAuthentication();
+      if (Platform.isWindows) return auth.isDeviceSupported();
+      return (await auth.getAvailableBiometrics()).isNotEmpty;
     } on PlatformException {
       return false;
     }
@@ -98,7 +101,10 @@ class AppLock {
 
   Future<bool> biometric() => LocalAuthentication().authenticate(
     localizedReason: 'Unlock your timeclock',
-    options: const AuthenticationOptions(biometricOnly: true, stickyAuth: true),
+    options: AuthenticationOptions(
+      biometricOnly: !Platform.isWindows,
+      stickyAuth: true,
+    ),
   );
 
   Future<void> clearFailures() async => store.db.update('app_lock', {
@@ -268,7 +274,11 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
                                     ? null
                                     : () => unlock(true),
                                 icon: const Icon(Icons.fingerprint),
-                                label: const Text('Unlock with biometrics'),
+                                label: Text(
+                                  Platform.isWindows
+                                      ? 'Unlock with Windows Hello'
+                                      : 'Unlock with biometrics',
+                                ),
                               ),
                           ],
                         )
@@ -328,7 +338,11 @@ class _LockSettingsState extends State<LockSettings> {
                     _pinField('Confirm new PIN', (value) => repeated = value),
                     if (hasBiometrics)
                       SwitchListTile(
-                        title: const Text('Allow biometric unlocking'),
+                        title: Text(
+                          Platform.isWindows
+                              ? 'Allow Windows Hello'
+                              : 'Allow biometric unlocking',
+                        ),
                         value: enabled,
                         onChanged: saving
                             ? null
@@ -433,8 +447,10 @@ class _LockSettingsState extends State<LockSettings> {
         future: available,
         builder: (context, support) => PageList(
           children: [
-            const Text(
-              'Use a six-digit PIN when opening the app. If your phone has enrolled biometrics, you can enable those too.',
+            Text(
+              Platform.isWindows
+                  ? 'Use a six-digit PIN to open the app. You can also enable Windows Hello if it is set up on this computer.'
+                  : 'Use a six-digit PIN when opening the app. If your phone has enrolled biometrics, you can enable those too.',
             ),
             const Text(
               'App lock protects access through this app. Keep a private backup somewhere you can reach if you forget your PIN or lose your phone.',
@@ -446,7 +462,11 @@ class _LockSettingsState extends State<LockSettings> {
                 snapshot.data == null ? 'App lock is off.' : 'App lock is on.',
               ),
               if (snapshot.data?['biometric'] == 1)
-                const Text('Biometric unlocking is on.'),
+                Text(
+                  Platform.isWindows
+                      ? 'Windows Hello unlocking is on.'
+                      : 'Biometric unlocking is on.',
+                ),
               FilledButton(
                 onPressed: working
                     ? null

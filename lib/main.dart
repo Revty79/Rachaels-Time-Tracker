@@ -491,16 +491,22 @@ class PageList extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SafeArea(
     top: false,
-    child: ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-      children: children
-          .map(
-            (child) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: child,
-            ),
-          )
-          .toList(),
+    child: Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 800),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          children: children
+              .map(
+                (child) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: child,
+                ),
+              )
+              .toList(),
+        ),
+      ),
     ),
   );
 }
@@ -737,13 +743,13 @@ class _SetupState extends State<Setup> {
     ],
     _ => [
       const Text(
-        'Your records stay on this phone. Keep a backup somewhere you can reach if the phone is lost or replaced.',
+        'Your records stay on this device. Keep a backup somewhere you can reach if it is lost or replaced.',
       ),
       DropdownButtonFormField<String>(
         initialValue: draft.appearance,
         decoration: const InputDecoration(labelText: 'Appearance'),
         items: const [
-          DropdownMenuItem(value: 'system', child: Text('Match phone')),
+          DropdownMenuItem(value: 'system', child: Text('Match device')),
           DropdownMenuItem(value: 'light', child: Text('Light')),
           DropdownMenuItem(value: 'dark', child: Text('Dark')),
         ],
