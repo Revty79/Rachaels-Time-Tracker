@@ -14,24 +14,47 @@ Future<bool> editCommunication(
   DateTime day,
   String kind, {
   RowData? original,
+  VoidCallback? onUndo,
 }) async {
   final now = await Moment.now();
   final settings = await store.preferences(now.day);
   if (!context.mounted) return false;
-  return await Navigator.push<bool>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => CommunicationEditor(
-            store: store,
-            estimates: settings.estimates,
-            day: day,
-            kind: kind,
-            now: now,
-            original: original,
-          ),
-        ),
-      ) ??
-      false;
+  final id = await Navigator.push<String>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => CommunicationEditor(
+        store: store,
+        estimates: settings.estimates,
+        day: day,
+        kind: kind,
+        now: now,
+        original: original,
+      ),
+    ),
+  );
+  if (id == null) return false;
+  if (context.mounted) {
+    final isNewText = kind.startsWith('text_') && original == null;
+    feedback(
+      context,
+      isNewText ? 'Text batch saved.' : 'Activity saved.',
+      action: isNewText && onUndo != null
+          ? SnackBarAction(
+              label: 'Undo',
+              onPressed: () async {
+                try {
+                  await store.undoTextBatch(id);
+                  onUndo();
+                  if (context.mounted) feedback(context, 'Text batch undone.');
+                } catch (error) {
+                  if (context.mounted) feedback(context, errorText(error));
+                }
+              },
+            )
+          : null,
+    );
+  }
+  return true;
 }
 
 class CommunicationEditor extends StatefulWidget {
@@ -147,7 +170,7 @@ class _CommunicationEditorState extends State<CommunicationEditor> {
           : estimated
           ? extraOrZero(outsideCount, estimate)
           : parseMinutes(extra);
-      await widget.store.saveWork({
+      final id = await widget.store.saveWork({
         'kind': kind,
         'zone': zone,
         'end_zone': zone,
@@ -166,10 +189,7 @@ class _CommunicationEditorState extends State<CommunicationEditor> {
         'note': note.trim(),
         'issue': null,
       }, original: widget.original);
-      if (mounted) {
-        Navigator.pop(context, true);
-        feedback(context, 'Activity saved.');
-      }
+      if (mounted) Navigator.pop(context, id);
     } catch (exception) {
       if (mounted) setState(() => error = errorText(exception));
     } finally {
@@ -318,47 +338,16 @@ class QuickActivities extends StatelessWidget {
     required this.store,
     required this.day,
     required this.refresh,
-    this.clocked = false,
     this.extra,
   });
   final Store store;
   final DateTime day;
   final VoidCallback refresh;
-  final bool clocked;
   final Widget? extra;
 
   Future<void> open(BuildContext context, String kind) async {
-    if (await editCommunication(context, store, day, kind)) refresh();
-  }
-
-  Future<void> quick(BuildContext context, String kind) async {
-    try {
-      final now = await Moment.now();
-      final settings = await store.preferences(now.day);
-      final id = await store.quickText(kind, now, settings.estimates[kind]!);
+    if (await editCommunication(context, store, day, kind, onUndo: refresh)) {
       refresh();
-      if (context.mounted) {
-        feedback(
-          context,
-          clocked
-              ? 'Text recorded as already included.'
-              : 'Text saved for review.',
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () async {
-              try {
-                await store.undoQuick(id);
-                refresh();
-                if (context.mounted) feedback(context, 'Entry undone.');
-              } catch (error) {
-                if (context.mounted) feedback(context, errorText(error));
-              }
-            },
-          ),
-        );
-      }
-    } catch (error) {
-      if (context.mounted) feedback(context, errorText(error));
     }
   }
 
@@ -368,22 +357,8 @@ class QuickActivities extends StatelessWidget {
     runSpacing: 8,
     children: [
       GuidedTarget(
-        'received',
-        child: FilledButton.tonal(
-          onPressed: () => quick(context, 'text_in'),
-          child: const Text('Received Text'),
-        ),
-      ),
-      GuidedTarget(
-        'sent',
-        child: FilledButton.tonal(
-          onPressed: () => quick(context, 'text_out'),
-          child: const Text('Sent Text'),
-        ),
-      ),
-      GuidedTarget(
         'batch',
-        child: OutlinedButton(
+        child: FilledButton.tonal(
           onPressed: () => open(context, 'text_in'),
           child: const Text('Batch texts'),
         ),

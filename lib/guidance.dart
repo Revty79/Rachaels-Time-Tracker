@@ -65,18 +65,18 @@ const lessons = [
   Lesson('Texts and batches', [
     LessonStep(
       'Home',
-      'received',
-      'Tap Received Text to record one work text you dealt with. Use Undo if you tapped by mistake.',
-    ),
-    LessonStep(
-      'Home',
-      'sent',
-      'Tap Sent Text to record one you sent. If you were clocked in, the app suggests Already included.',
+      'batch',
+      'Open Batch texts. Choose received or sent, then enter how many work texts you handled. Enter 1 for a single text.',
     ),
     LessonStep(
       'Home',
       'batch',
-      'Open Batch texts, enter a count and choose how many happened outside recorded time.',
+      'In Batch texts, choose Already included if you handled the texts during time you’ve recorded. Choose Partially included if only some were already counted.',
+    ),
+    LessonStep(
+      'Home',
+      'batch',
+      'Save the batch when you’re ready. Use Undo after saving if you entered it by mistake.',
     ),
   ]),
   Lesson('Calls, email and task timers', [

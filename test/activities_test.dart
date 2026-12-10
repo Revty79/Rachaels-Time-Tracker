@@ -36,27 +36,33 @@ void main() {
         'end_at': stop,
         'classification': 'interval',
       });
-      Future<String> texts(String kind, int count, int estimate) =>
-          store.saveWork({
-            ...base(kind),
-            'quantity': count,
-            'seconds': count * estimate,
-            'unit_estimate': estimate,
-            'applied_estimate': estimate,
-            'classification': 'outside',
-          });
+      Future<String> texts(
+        String kind,
+        int count,
+        int estimate, {
+        String classification = 'outside',
+      }) => store.saveWork({
+        ...base(kind),
+        'quantity': count,
+        'seconds': count * estimate,
+        'unit_estimate': estimate,
+        'applied_estimate': estimate,
+        'classification': classification,
+      });
       await store.clockIn(Moment(at(9), zone));
-      final included = await store.quickText(
+      final included = await texts(
         'text_in',
-        Moment(at(9, 5), zone),
+        1,
         120,
+        classification: 'included',
       );
-      final byMistake = await store.quickText(
+      final byMistake = await texts(
         'text_out',
-        Moment(at(9, 6), zone),
+        2,
         180,
+        classification: 'included',
       );
-      await store.undoQuick(byMistake);
+      await store.undoTextBatch(byMistake);
       await store.clockOut(Moment(at(11), zone));
       await call(at(9, 30), at(10));
       await call(at(10, 50), at(11, 20));

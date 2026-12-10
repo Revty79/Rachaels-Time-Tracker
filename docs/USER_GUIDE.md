@@ -9,7 +9,8 @@ Try **Learn with practice records**, or open **Help and learning** from Settings
 ## Record and review work
 
 - Tap **Clock In** when you begin and **Clock Out** when you finish. Closing the app leaves the timer running. After clocking out, add a summary if you want or skip it.
-- Tap **Received Text** or **Sent Text** for a single message. Use **Undo** if you tapped by accident. Use **Batch texts** for multiple messages and **Phone Call**, **Email**, or **Other Work** for those activities.
+- Tap **Batch texts**, choose received or sent, and enter how many work texts you handled. Enter 1 for a single text. Choose how much was already counted and use **Undo** if the batch was entered by mistake.
+- Use **Phone Call**, **Email**, or **Other Work** to record those activities.
 - Use **Add forgotten work** to enter an interval or a duration. If you enter only a duration, specify whether any of it was already counted. Choose **Needs review** if you are unsure.
 - Tap **Mileage** to record the distance or both odometer readings. Add travel time separately if it was work time.
 - Open **History**, select a date, and tap an item to correct it or add notes. Clock-in and clock-out notes can be edited separately. Use the standard phone keyboard microphone if your device offers it. Leave out names or details about clients and the contents of messages.
@@ -27,7 +28,7 @@ Open **Reports**, choose the pay period, and tap **Generate Timesheet**. Review 
 
 Use **Standard timesheet** for the usual employer-facing report. Choose the detailed report or the combined workbook when you want to include supporting notes, and check the preview before sharing. A separate private export contains correction history.
 
-**Generate** saves a workbook in the app. **Save Excel file** gives you a copy at the location you choose. **Share Excel file** opens your phone’s sharing options, including compatible installed email apps. Once you have actually sent it, tap **Mark as submitted**. To make changes after submission, reopen the period and generate a revision. The original can still be opened from Reports.
+**Generate** saves a workbook in **Reports → Saved reports**. Choose **Send timesheet** on a completed report and select your email app. The app passes the Excel attachment and suggests a subject and message. Add your employer’s address and send it from your email app. **Save a copy** lets you pick a folder for a separate Excel file. Once you have sent it, tap **Mark as submitted**. To make changes after submission, reopen the period and generate a revision. The original can still be opened from Reports.
 
 ## Back up and restore
 

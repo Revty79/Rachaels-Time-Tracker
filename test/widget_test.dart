@@ -77,6 +77,20 @@ void main() {
       await settle();
       expect(find.widgetWithText(AppBar, label), findsOneWidget);
     }
+
+    expect(find.text('Received Text'), findsNothing);
+    expect(find.text('Sent Text'), findsNothing);
+    final batch = find.text('Batch texts');
+    await tester.ensureVisible(batch);
+    await tester.tap(batch);
+    await settle();
+    expect(find.text('Record texts'), findsOneWidget);
+    await tester.tap(find.text('Received text'));
+    await settle();
+    expect(find.text('Sent text'), findsOneWidget);
+    await tester.tap(find.text('Sent text'));
+    await settle();
+    expect(find.text('Sent text'), findsOneWidget);
   });
 
   testWidgets(

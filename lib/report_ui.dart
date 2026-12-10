@@ -572,6 +572,20 @@ class _ReportPreviewState extends State<ReportPreview> {
   Widget build(BuildContext context) {
     final report = widget.snapshot;
     final archive = widget.archived;
+    final canSendTimesheet =
+        archive.layout != ReportLayout.supporting && !report.needsReview;
+    final dates = '${dayKey(report.first)} to ${dayKey(report.last)}';
+    final exportButtons = ExportButtons(
+      store: widget.store,
+      filename: archive.filename,
+      bytes: archive.bytes,
+      emailSubject: canSendTimesheet
+          ? 'Timesheet for ${report.employee}, $dates'
+          : null,
+      emailMessage: canSendTimesheet
+          ? 'Hello,\n\nAttached is my timesheet for $dates.\n\nThank you,\n${report.employee}'
+          : null,
+    );
     return Scaffold(
       appBar: AppBar(
         title: Text(practiceTitle(widget.store, 'Report preview')),
@@ -591,6 +605,11 @@ class _ReportPreviewState extends State<ReportPreview> {
             ),
           if (archive.comments.isNotEmpty) Text(archive.comments),
           reportTotals(report),
+          if (canSendTimesheet) ...[
+            if (archive.layout == ReportLayout.both)
+              const Text('This workbook includes your supporting work notes.'),
+            exportButtons,
+          ],
           if (archive.layout != ReportLayout.supporting)
             ExpansionTile(
               title: const Text('Daily timesheet'),
@@ -624,14 +643,7 @@ class _ReportPreviewState extends State<ReportPreview> {
               ],
             ),
           Text(archive.filename),
-          ExportButtons(
-            store: widget.store,
-            filename: archive.filename,
-            bytes: archive.bytes,
-          ),
-          const Text(
-            'Generating creates a workbook. Sharing opens your phone’s options. Mark submitted after you have sent the timesheet.',
-          ),
+          if (!canSendTimesheet) exportButtons,
           if (marked)
             const ListTile(
               leading: Icon(Icons.check_circle_outline),
@@ -640,11 +652,15 @@ class _ReportPreviewState extends State<ReportPreview> {
           if (!marked &&
               archive.status != 'submitted' &&
               !report.needsReview &&
-              archive.layout != ReportLayout.supporting)
-            FilledButton(
+              archive.layout != ReportLayout.supporting) ...[
+            const Text(
+              'After sending the timesheet, you can mark it as submitted.',
+            ),
+            OutlinedButton(
               onPressed: busy ? null : submit,
               child: const Text('Mark as submitted'),
             ),
+          ],
         ],
       ),
     );
@@ -658,11 +674,15 @@ class ExportButtons extends StatefulWidget {
     required this.filename,
     required this.bytes,
     this.allowShare = true,
+    this.emailSubject,
+    this.emailMessage,
   });
   final Store store;
   final String filename;
   final Uint8List bytes;
   final bool allowShare;
+  final String? emailSubject;
+  final String? emailMessage;
   @override
   State<ExportButtons> createState() => _ExportButtonsState();
 }
@@ -673,7 +693,13 @@ class _ExportButtonsState extends State<ExportButtons> {
     setState(() => busy = true);
     try {
       if (share) {
-        await shareWorkbook(context, widget.filename, widget.bytes);
+        await shareWorkbook(
+          context,
+          widget.filename,
+          widget.bytes,
+          subject: widget.emailSubject,
+          message: widget.emailMessage,
+        );
       } else {
         final saved = await saveFile(widget.filename, widget.bytes);
         if (saved && mounted) feedback(context, 'File saved.');
@@ -691,25 +717,47 @@ class _ExportButtonsState extends State<ExportButtons> {
   }
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 10,
-    runSpacing: 6,
-    children: [
-      FilledButton.tonalIcon(
-        icon: const Icon(Icons.save_alt),
-        onPressed: busy ? null : () => export(false),
-        label: const Text('Save Excel file'),
-      ),
-      if (widget.allowShare && !widget.store.practice)
-        FilledButton.tonalIcon(
-          icon: const Icon(Icons.ios_share),
-          onPressed: busy ? null : () => export(true),
-          label: const Text('Share Excel file'),
+  Widget build(BuildContext context) {
+    final timesheet = widget.emailSubject != null;
+    final showShare = widget.allowShare && !widget.store.practice;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (timesheet && showShare) ...[
+          FilledButton.icon(
+            icon: const Icon(Icons.mail_outline),
+            onPressed: busy ? null : () => export(true),
+            label: const Text('Send timesheet'),
+          ),
+          const Text(
+            'Choose your email app. Add your employer’s address and send it there.',
+          ),
+          const SizedBox(height: 8),
+        ],
+        Wrap(
+          spacing: 10,
+          runSpacing: 6,
+          children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.save_alt),
+              onPressed: busy ? null : () => export(false),
+              label: Text(timesheet ? 'Save a copy' : 'Save Excel file'),
+            ),
+            if (!timesheet && showShare)
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.ios_share),
+                onPressed: busy ? null : () => export(true),
+                label: const Text('Share Excel file'),
+              ),
+          ],
         ),
-      if (widget.allowShare && widget.store.practice)
-        const Text(
-          'In real mode, Share Excel file opens your phone’s sharing options, including email apps.',
-        ),
-    ],
-  );
+        if (widget.allowShare && widget.store.practice)
+          Text(
+            timesheet
+                ? 'In your regular records, Send timesheet opens your phone’s sharing options.'
+                : 'In your regular records, Share Excel file opens your phone’s sharing options.',
+          ),
+      ],
+    );
+  }
 }

@@ -18,8 +18,10 @@ Future<bool> saveFile(String name, Uint8List bytes) async =>
 Future<void> shareWorkbook(
   BuildContext context,
   String filename,
-  Uint8List bytes,
-) async {
+  Uint8List bytes, {
+  String? subject,
+  String? message,
+}) async {
   final box = context.findRenderObject() as RenderBox?;
   final origin = box == null || !box.hasSize
       ? const Rect.fromLTWH(1, 1, 1, 1)
@@ -28,7 +30,8 @@ Future<void> shareWorkbook(
     ShareParams(
       files: [XFile.fromData(bytes, mimeType: xlsxMime, name: filename)],
       fileNameOverrides: [filename],
-      subject: filename,
+      subject: subject ?? filename,
+      text: message,
       sharePositionOrigin: origin,
     ),
   );

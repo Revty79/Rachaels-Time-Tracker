@@ -8,25 +8,6 @@ bool communication(String kind) =>
     communicationLabels.containsKey(kind) || kind.startsWith('call_');
 
 extension Activities on Store {
-  Future<String> quickText(String kind, Moment now, int estimate) async {
-    if (kind != 'text_in' && kind != 'text_out') {
-      throw ArgumentError.value(kind);
-    }
-    final active = await activeClock();
-    return saveWork({
-      'kind': kind,
-      'zone': now.zone,
-      'local_day': dayKey(now.day),
-      'seconds': estimate,
-      'unit_estimate': estimate,
-      'applied_estimate': estimate,
-      'classification': active != null && (active['start_at'] as int) <= now.at
-          ? 'included'
-          : 'review',
-      'category': 'Other work',
-    });
-  }
-
   Future<String> startTask(Moment now, String category) async {
     try {
       return await saveWork({
@@ -86,9 +67,11 @@ extension Activities on Store {
     return recordById('work', active['id'] as String);
   }
 
-  Future<void> undoQuick(String id) async {
+  Future<void> undoTextBatch(String id) async {
     final row = await recordById('work', id);
-    if (row['updated_at'] != row['created_at'] || row['deleted'] != 0) {
+    if (!(row['kind'] as String).startsWith('text_') ||
+        row['updated_at'] != row['created_at'] ||
+        row['deleted'] != 0) {
       throw const FormatException('This entry changed. Review it in History.');
     }
     await removeRecord('work', row);

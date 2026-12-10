@@ -346,7 +346,6 @@ class WorkHomeState extends State<WorkHome> {
             refresh: () {
               if (mounted) refresh();
             },
-            clocked: active != null,
             extra: GuidedTarget(
               'mileage',
               child: OutlinedButton.icon(
@@ -502,6 +501,9 @@ class _WorkHistoryState extends State<WorkHistory> {
                           widget.store,
                           day,
                           option.key,
+                          onUndo: () {
+                            if (mounted) refresh();
+                          },
                         ) &&
                         mounted) {
                       refresh();
