@@ -53,7 +53,7 @@ class Store {
   final Database db;
   final bool practice;
   static const id = Uuid();
-  static const schemaVersion = 2;
+  static const schemaVersion = 3;
 
   static Future<Store> open({
     required bool practice,
@@ -90,6 +90,12 @@ class Store {
       for (final sql in schemaV2) {
         await db.execute(sql);
       }
+    }
+    if (from < 3 && to >= 3) {
+      await db.execute('ALTER TABLE work ADD COLUMN applied_estimate INTEGER');
+      await db.execute(
+        "CREATE UNIQUE INDEX one_active_task ON work(kind) WHERE kind = 'task' AND start_at IS NOT NULL AND end_at IS NULL AND deleted = 0",
+      );
     }
   }
 

@@ -34,6 +34,21 @@ const classifications = {
 const noteReminder =
     'Leave out client names, medical details and message contents.';
 const longSessionMs = 16 * 3600 * 1000;
+String? timeIssue(RowData active, Moment now) {
+  final elapsed = now.at - (active['start_at'] as int);
+  final storedUptime = active['boot_elapsed'] as int?;
+  final comparable =
+      storedUptime != null &&
+      now.uptime != null &&
+      now.boot != null &&
+      now.boot == active['boot_count'];
+  if (elapsed < 0 ||
+      (comparable && (elapsed - (now.uptime! - storedUptime)).abs() > 90000)) {
+    return 'Check these times. The phone clock may have changed.';
+  }
+  return elapsed >= longSessionMs ? 'Check this unusually long session.' : null;
+}
+
 final _timezoneReady = (() {
   tz_data.initializeTimeZones();
   return true;
@@ -182,19 +197,7 @@ extension WorkRecords on Store {
     }
     final start = active['start_at'] as int;
     final elapsed = now.at - start;
-    final storedUptime = active['boot_elapsed'] as int?;
-    final comparable =
-        storedUptime != null &&
-        now.uptime != null &&
-        now.boot != null &&
-        now.boot == active['boot_count'];
-    final clockMoved =
-        comparable && (elapsed - (now.uptime! - storedUptime)).abs() > 90000;
-    final issue = elapsed < 1000 || clockMoved
-        ? 'Check these times. The phone clock may have changed.'
-        : elapsed >= longSessionMs
-        ? 'Check this unusually long session.'
-        : null;
+    final issue = timeIssue(active, now);
     final updated = {
       ...active,
       'end_at': now.at,
@@ -210,6 +213,7 @@ extension WorkRecords on Store {
       where: 'id = ?',
       whereArgs: [active['id']],
     );
+    if (elapsed > 0) await _flagOverlaps(txn, updated, active);
     return active['id'] as String;
   });
 
@@ -264,7 +268,7 @@ extension WorkRecords on Store {
     final activeTimer = kind == 'task' && start != null && end == null;
     if (!activeTimer &&
         ((start == null) != (end == null) ||
-            (start != null && end! - start < 1000) ||
+            (start != null && end! < start) ||
             (start == null && (seconds == null || seconds <= 0)))) {
       throw const FormatException(
         'Enter a positive duration or an end time after the start.',
@@ -310,6 +314,7 @@ extension WorkRecords on Store {
     RowData interval,
     RowData? prior,
   ) async {
+    if (interval['issue'] != null) return;
     final date = DateTime.parse('${interval['local_day']}T00:00:00Z');
     final last = civil(
       localAt((interval['end_at'] as int) - 1, interval['zone'] as String),
@@ -324,19 +329,30 @@ extension WorkRecords on Store {
     );
     final oldStart = prior?['start_at'] as int?;
     final oldEnd = prior?['end_at'] as int?;
+    final existing = await txn.query(
+      'work',
+      where:
+          'id != ? AND deleted = 0 AND issue IS NULL AND start_at < ? AND end_at > ?',
+      whereArgs: [interval['id'], interval['end_at'], interval['start_at']],
+    );
+    final covered = [
+      for (final row in existing)
+        (row['start_at'] as int, row['end_at'] as int),
+      if (oldStart != null && oldEnd != null && prior?['issue'] == null)
+        (oldStart, oldEnd),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
     for (final row in rows) {
       final day = DateTime.parse('${row['local_day']}T00:00:00Z');
       final a = midnight(day, interval['zone'] as String);
       final b = midnight(daysAfter(day, 1), interval['zone'] as String);
       final newStart = math.max(a, interval['start_at'] as int);
       final newEnd = math.min(b, interval['end_at'] as int);
-      if (newStart >= newEnd ||
-          (oldStart != null &&
-              oldEnd != null &&
-              oldStart <= newStart &&
-              oldEnd >= newEnd)) {
-        continue;
+      var cursor = newStart;
+      for (final (from, to) in covered) {
+        if (from > cursor || cursor >= newEnd) break;
+        cursor = math.max(cursor, to);
       }
+      if (cursor >= newEnd) continue;
       await changeRecord(txn, 'work', row, {
         ...row,
         'issue':
@@ -398,7 +414,16 @@ Future<void> changeRecord(
       'This entry changed. Reopen it before editing.',
     );
   }
-  await txn.update(table, updated, where: 'id = ?', whereArgs: [key]);
+  final marker = math.max(
+    (current['updated_at'] as int) + 1,
+    updated['updated_at'] as int,
+  );
+  await txn.update(
+    table,
+    {...updated, 'updated_at': marker},
+    where: 'id = ?',
+    whereArgs: [key],
+  );
   final next = (await txn.query(
     table,
     where: 'id = ?',

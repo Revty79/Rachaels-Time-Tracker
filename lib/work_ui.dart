@@ -4,10 +4,56 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'calendar.dart';
+import 'activities.dart';
+import 'activity_ui.dart';
 import 'guidance.dart';
 import 'main.dart' show PageList;
+import 'review_day.dart';
 import 'store.dart';
 import 'work.dart';
+
+String practiceTitle(Store store, String title) =>
+    store.practice ? 'Practice • $title' : title;
+
+Future<int?> pickRecordedTime(
+  BuildContext context,
+  DateTime day,
+  int instant,
+  String zone,
+) async {
+  final date = await pickDay(context, day);
+  if (date == null || !context.mounted) return null;
+  final time = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay.fromDateTime(localAt(instant, zone)),
+  );
+  if (time == null || !context.mounted) return null;
+  final matches = wallInstants(date, time.hour, time.minute, zone);
+  if (matches.isEmpty) {
+    feedback(
+      context,
+      'That time was skipped when the clocks changed. Choose another time.',
+    );
+    return null;
+  }
+  if (matches.length == 1) return matches.single;
+  return showDialog<int>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: const Text('This time happened twice'),
+      children: [
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(context, matches.first),
+          child: const Text('First occurrence'),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(context, matches.last),
+          child: const Text('Second occurrence'),
+        ),
+      ],
+    ),
+  );
+}
 
 Future<DateTime?> pickDay(BuildContext context, DateTime day) => showDatePicker(
   context: context,
@@ -271,6 +317,25 @@ class WorkHomeState extends State<WorkHome> {
           ],
           if (daily.review > 0)
             Text('${daily.review} entries today need review in History.'),
+          QuickActivities(
+            store: widget.store,
+            day: civil(local),
+            refresh: () {
+              if (mounted) refresh();
+            },
+            clocked: active != null,
+          ),
+          GuidedTarget(
+            'review_day',
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                await reviewDay(context, widget.store, civil(local));
+                if (mounted) refresh();
+              },
+              icon: const Icon(Icons.checklist),
+              label: const Text('Review My Day'),
+            ),
+          ),
           GuidedTarget(
             'forgotten',
             child: FilledButton.tonalIcon(
@@ -369,6 +434,14 @@ class _WorkHistoryState extends State<WorkHistory> {
               title: const Text('Actual working time'),
               trailing: Text(hours(totals.actual)),
             ),
+          ),
+          ListTile(
+            title: const Text('Additional estimated time'),
+            trailing: Text(hours(totals.estimated)),
+          ),
+          ListTile(
+            title: const Text('Combined working time'),
+            trailing: Text(hours(totals.combined)),
           ),
           if (totals.review > 0 || totals.active > 0)
             Text(
@@ -473,8 +546,18 @@ Future<bool> showRecord(BuildContext context, Store store, RowData row) async {
                   final day = DateTime.parse(
                     '${record['local_day']}T00:00:00Z',
                   );
-                  if (await editWork(context, store, day, original: record) &&
-                      context.mounted) {
+                  final kind = record['kind'] as String;
+                  final pending = communication(kind)
+                      ? editCommunication(
+                          context,
+                          store,
+                          day,
+                          kind,
+                          original: record,
+                        )
+                      : editWork(context, store, day, original: record);
+                  final changedEntry = await pending;
+                  if (changedEntry && context.mounted) {
                     changed = true;
                     Navigator.pop(context);
                   }
@@ -556,7 +639,7 @@ class _NoteEditorState extends State<_NoteEditor> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Work notes')),
+    appBar: AppBar(title: Text(practiceTitle(widget.store, 'Work notes'))),
     body: PageList(
       children: [
         const Text(
@@ -635,14 +718,22 @@ Future<bool> editWork(
   Store store,
   DateTime day, {
   RowData? original,
+  String kind = 'manual',
+  String initialCategory = 'Other work',
 }) async {
   final now = await Moment.now();
   if (!context.mounted) return false;
   return await Navigator.push<bool>(
         context,
         MaterialPageRoute(
-          builder: (_) =>
-              WorkEditor(store: store, day: day, now: now, original: original),
+          builder: (_) => WorkEditor(
+            store: store,
+            day: day,
+            now: now,
+            original: original,
+            kind: kind,
+            initialCategory: initialCategory,
+          ),
         ),
       ) ??
       false;
@@ -655,17 +746,21 @@ class WorkEditor extends StatefulWidget {
     required this.day,
     required this.now,
     this.original,
+    this.kind = 'manual',
+    this.initialCategory = 'Other work',
   });
   final Store store;
   final DateTime day;
   final Moment now;
   final RowData? original;
+  final String kind;
+  final String initialCategory;
   @override
   State<WorkEditor> createState() => _WorkEditorState();
 }
 
 class _WorkEditorState extends State<WorkEditor> {
-  late final String kind = widget.original?['kind'] as String? ?? 'manual';
+  late final String kind = widget.original?['kind'] as String? ?? widget.kind;
   late final String zone =
       widget.original?['zone'] as String? ?? widget.now.zone;
   late final String endZone = widget.original?['end_zone'] as String? ?? zone;
@@ -678,7 +773,7 @@ class _WorkEditorState extends State<WorkEditor> {
   late int? to = widget.original?['end_at'] as int?;
   late bool interval = from != null;
   late String category =
-      widget.original?['category'] as String? ?? 'Other work';
+      widget.original?['category'] as String? ?? widget.initialCategory;
   late String classification =
       widget.original?['classification'] as String? ?? 'review';
   late String minutes = _minutes(widget.original?['seconds'] as int?);
@@ -801,7 +896,10 @@ class _WorkEditorState extends State<WorkEditor> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(
-        widget.original == null ? 'Add forgotten work' : 'Correct work entry',
+        practiceTitle(
+          widget.store,
+          widget.original == null ? 'Add forgotten work' : 'Correct work entry',
+        ),
       ),
     ),
     body: PageList(
@@ -960,11 +1058,13 @@ class InclusionFields extends StatelessWidget {
     required this.extra,
     required this.onChanged,
     required this.onExtra,
+    this.extraLabel = 'Minutes outside recorded time',
   });
   final String value;
   final String extra;
   final ValueChanged<String> onChanged;
   final ValueChanged<String> onExtra;
+  final String extraLabel;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -986,7 +1086,7 @@ class InclusionFields extends StatelessWidget {
       Text(switch (value) {
         'included' => 'The activity is saved without adding time.',
         'outside' => 'The full duration adds to your total.',
-        'partial' => 'Only the minutes you enter below add to your total.',
+        'partial' => 'Only the part you enter below adds to your total.',
         _ => 'Saved for review. It adds no time until you decide.',
       }),
       if (value == 'partial') ...[
@@ -994,9 +1094,7 @@ class InclusionFields extends StatelessWidget {
         TextFormField(
           initialValue: extra,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            labelText: 'Minutes outside recorded time',
-          ),
+          decoration: InputDecoration(labelText: extraLabel),
           onChanged: onExtra,
         ),
       ],

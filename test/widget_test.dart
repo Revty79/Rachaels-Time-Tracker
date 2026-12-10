@@ -55,7 +55,12 @@ void main() {
     await tester.ensureVisible(back);
     await tester.tap(back);
     await settle();
-    expect(tester.widget<TextFormField>(find.byKey(const ValueKey('employee'))).initialValue, 'Rachael');
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const ValueKey('employee')))
+          .initialValue,
+      'Rachael',
+    );
     await tap('Continue');
     await tap('Continue');
     await tap('Continue');

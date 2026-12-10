@@ -45,6 +45,47 @@ const lessons = [
       'Tap a saved entry. Open Edit notes to add a note, or Correct this entry to fix the time.',
     ),
   ]),
+  Lesson('Texts and batches', [
+    LessonStep(
+      'Home',
+      'received',
+      'Tap Received Text to record one work text you dealt with. Use Undo if you tapped by mistake.',
+    ),
+    LessonStep(
+      'Home',
+      'sent',
+      'Tap Sent Text to record one you sent. If you were clocked in, the app suggests Already included.',
+    ),
+    LessonStep(
+      'Home',
+      'batch',
+      'Open Batch texts, enter a count and choose how many happened outside recorded time.',
+    ),
+  ]),
+  Lesson('Calls, email and task timers', [
+    LessonStep(
+      'Home',
+      'phone',
+      'Log a phone call. If you know the start and end, the app checks it against other recorded work.',
+    ),
+    LessonStep(
+      'Home',
+      'email',
+      'Open Email and choose received or sent. Use an estimate or enter your actual time.',
+    ),
+    LessonStep(
+      'Home',
+      'task',
+      'Open Other Work. Try starting and stopping a task timer, or add work you already finished.',
+    ),
+  ]),
+  Lesson('Review your day', [
+    LessonStep(
+      'Home',
+      'review_day',
+      'Review My Day walks you through missing work, notes and activity totals. You can still make changes after the review.',
+    ),
+  ]),
 ];
 
 List<LessonStep> stepsFor(String? title) => [
