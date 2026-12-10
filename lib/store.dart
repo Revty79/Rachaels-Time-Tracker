@@ -1,0 +1,191 @@
+import 'dart:convert';
+
+import 'package:path/path.dart' as path;
+import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
+
+import 'calendar.dart';
+
+const communicationLabels = {
+  'text_in': 'Received text',
+  'text_out': 'Sent text',
+  'email_in': 'Received email',
+  'email_out': 'Sent email',
+};
+const defaultEstimates = {
+  'text_in': 120,
+  'text_out': 180,
+  'email_in': 180,
+  'email_out': 300,
+};
+
+class Preferences {
+  Preferences.fromJson(this.values);
+  factory Preferences.defaults(DateTime today) => Preferences.fromJson({
+    'employee': '',
+    'employer': '',
+    'anchor': dayKey(today),
+    'workweek': DateTime.monday,
+    'appearance': 'system',
+    'estimates': defaultEstimates,
+    'step': 0,
+    'ready': false,
+  });
+
+  final Map<String, dynamic> values;
+  String get employee => values['employee'] as String;
+  String get employer => values['employer'] as String;
+  DateTime get anchor => DateTime.parse('${values['anchor']}T00:00:00Z');
+  int get workweek => values['workweek'] as int;
+  String get appearance => values['appearance'] as String;
+  Map<String, int> get estimates =>
+      Map<String, int>.from(values['estimates'] as Map);
+  int get step => values['step'] as int;
+  bool get ready => values['ready'] as bool;
+
+  Preferences copy(Map<String, dynamic> updates) =>
+      Preferences.fromJson({...values, ...updates});
+}
+
+class Store {
+  Store(this.db, {required this.practice});
+
+  final Database db;
+  final bool practice;
+  static const id = Uuid();
+  static const schemaVersion = 1;
+
+  static Future<Store> open({
+    required bool practice,
+    String? directory,
+    DatabaseFactory? factory,
+  }) async {
+    final backend = factory ?? databaseFactory;
+    final folder = directory ?? await backend.getDatabasesPath();
+    final file = path.join(
+      folder,
+      practice ? 'practice.sqlite' : 'timeclock.sqlite',
+    );
+    final db = await backend.openDatabase(
+      file,
+      options: OpenDatabaseOptions(
+        version: schemaVersion,
+        onConfigure: (db) async {
+          await db.execute('PRAGMA foreign_keys = ON');
+        },
+        onCreate: (db, version) => migrate(db, 0, version),
+        onUpgrade: migrate,
+      ),
+    );
+    return Store(db, practice: practice);
+  }
+
+  static Future<void> migrate(Database db, int from, int to) async {
+    if (from < 1 && to >= 1) {
+      for (final sql in schemaV1) {
+        await db.execute(sql);
+      }
+    }
+  }
+
+  static const schemaV1 = [
+    'CREATE TABLE preferences (id INTEGER PRIMARY KEY CHECK(id = 1), payload TEXT NOT NULL)',
+    'CREATE TABLE estimate_history (id TEXT PRIMARY KEY, changed_at INTEGER NOT NULL, payload TEXT NOT NULL)',
+    'CREATE TABLE periods (id TEXT PRIMARY KEY, start_day TEXT NOT NULL UNIQUE, end_day TEXT NOT NULL)',
+    '''CREATE TABLE work (
+      id TEXT PRIMARY KEY, kind TEXT NOT NULL, local_day TEXT NOT NULL, zone TEXT NOT NULL,
+      start_at INTEGER, end_at INTEGER, start_offset INTEGER, end_offset INTEGER,
+      seconds INTEGER CHECK(seconds >= 0), unit_estimate INTEGER, quantity INTEGER NOT NULL DEFAULT 1,
+      classification TEXT NOT NULL DEFAULT 'review', extra_seconds INTEGER,
+      category TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', issue TEXT,
+      deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0, 1)),
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    )''',
+    'CREATE INDEX work_day ON work(local_day)',
+    '''CREATE UNIQUE INDEX one_active_clock ON work(kind)
+      WHERE kind = 'clock' AND end_at IS NULL AND deleted = 0''',
+    '''CREATE TABLE mileage (
+      id TEXT PRIMARY KEY, local_day TEXT NOT NULL, units INTEGER NOT NULL CHECK(units > 0),
+      start_units INTEGER, end_units INTEGER, note TEXT NOT NULL DEFAULT '',
+      deleted INTEGER NOT NULL DEFAULT 0 CHECK(deleted IN (0, 1)),
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    )''',
+    'CREATE INDEX mileage_day ON mileage(local_day)',
+    'CREATE TABLE categories (id TEXT PRIMARY KEY, label TEXT NOT NULL COLLATE NOCASE UNIQUE)',
+    '''CREATE TABLE corrections (
+      id TEXT PRIMARY KEY, target_id TEXT NOT NULL, collection TEXT NOT NULL,
+      changed_at INTEGER NOT NULL, prior TEXT NOT NULL, updated TEXT NOT NULL
+    )''',
+    '''CREATE TABLE reports (
+      id TEXT PRIMARY KEY, period_id TEXT NOT NULL REFERENCES periods(id),
+      status TEXT NOT NULL, reopened_at INTEGER
+    )''',
+    '''CREATE TABLE report_revisions (
+      id TEXT PRIMARY KEY, report_id TEXT NOT NULL REFERENCES reports(id),
+      revision INTEGER NOT NULL, generated_at INTEGER NOT NULL, submitted_at INTEGER,
+      snapshot TEXT NOT NULL, filename TEXT NOT NULL, workbook BLOB NOT NULL,
+      UNIQUE(report_id, revision)
+    )''',
+    'CREATE TABLE backup_log (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, action TEXT NOT NULL)',
+    'CREATE TABLE learning (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  ];
+
+  Future<Preferences> preferences(DateTime today) async {
+    final rows = await db.query('preferences');
+    if (rows.isNotEmpty) {
+      return Preferences.fromJson(
+        jsonDecode(rows.single['payload'] as String) as Map<String, dynamic>,
+      );
+    }
+    final defaults = Preferences.defaults(today);
+    if (!practice) return defaults;
+    return defaults.copy({
+      'employee': 'Practice Employee',
+      'employer': 'Sample Employer',
+      'ready': true,
+    });
+  }
+
+  Future<void> savePreferences(Preferences settings) async {
+    await db.transaction((txn) async {
+      final previous = await txn.query('preferences');
+      final before = previous.isEmpty
+          ? null
+          : Preferences.fromJson(
+              jsonDecode(previous.single['payload'] as String)
+                  as Map<String, dynamic>,
+            );
+      final estimates = jsonEncode(settings.estimates);
+      if (settings.ready &&
+          (before == null ||
+              !before.ready ||
+              jsonEncode(before.estimates) != estimates)) {
+        await txn.insert('estimate_history', {
+          'id': id.v4(),
+          'changed_at': DateTime.now().millisecondsSinceEpoch,
+          'payload': estimates,
+        });
+      }
+      await txn.insert('preferences', {
+        'id': 1,
+        'payload': jsonEncode(settings.values),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+  }
+
+  Future<String?> learningValue(String name) async {
+    final rows = await db.query(
+      'learning',
+      where: 'name = ?',
+      whereArgs: [name],
+    );
+    return rows.firstOrNull?['value'] as String?;
+  }
+
+  Future<void> saveLearning(String name, String value) async {
+    await db.insert('learning', {
+      'name': name,
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+}
