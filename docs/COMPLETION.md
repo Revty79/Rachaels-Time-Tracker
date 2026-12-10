@@ -13,7 +13,7 @@ The source repository is the local `rachaels-timeclock` project on branch `main`
 | 3 | 0.3.0 | `ff29813` | Communications, task timers, overlap review and daily review |
 | 4 | 0.4.0 | `63a8702` | Quick and odometer mileage, historical trip correction and travel time |
 | 5 | 0.5.0 | `48e19f1` | Excel report revisions, caregiver schedule builder and dashboard |
-| 6 | 1.0.0 | `v1.0.0` | Backups, app lock, integrated guided learning, regression testing and Android APK |
+| 6 | 1.0.0 | `5ccc05b` (`v1.0.0`) | Backups, app lock, integrated guided learning, regression testing and Android APK |
 
 ## What’s included
 
@@ -47,6 +47,8 @@ See the [database and migration reference](DATABASE.md) for storage, six schema 
 The 14-day fixture includes repeated sessions, overnight work, overlapping calls, forgotten work, sent and received communications, changed estimates, note corrections, reopening the database, separate mileage, and preserved report revisions. A complementary recovery test restores data into a different database. Flutter’s analyzer and the 14 automated tests passed on the Windows development environment, and the independent workbook reader used openpyxl. LibreOffice opened the Excel files and rendered the print layouts. The worksheet-order check passed for timesheet, supporting and weekly schedule exports.
 
 On the Android emulator with airplane mode enabled, the 0.1.0 installation upgraded to 1.0.0 and retained the employee setup. An active clock survived a force-stop and an emulator reboot. The app restored the 14-day fixture through Android’s file picker, reopened the original submitted workbook, saved it to Downloads, and opened the Android sharing sheet. An independent reader verified the file saved from the emulator. Creating a backup from the app saved a validated file containing both submitted versions. The guided daily review updated the Home review status. App lock accepted both the PIN and an enrolled virtual fingerprint after relaunch.
+
+A fresh installation of the final signed APK completed offline setup. Clock In, quick text entry, Clock Out and both ends of the scheduling timer worked. The clock control remained accessible in dark mode at 360 by 640 logical pixels.
 
 ## Android package and installation
 
