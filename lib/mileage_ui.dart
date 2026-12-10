@@ -257,10 +257,10 @@ class _MileageHistoryState extends State<MileageHistory> {
   @override
   Widget build(BuildContext context) {
     final week = weekStart(day, widget.settings.workweek);
-    final period = periodStart(day, widget.settings.anchor);
+    final period = widget.settings.payPeriodFor(day);
     final (from, to) = switch (window) {
       1 => (week, daysAfter(week, 6)),
-      2 => (period, daysAfter(period, 13)),
+      2 => (period.first, period.last),
       3 => (
         DateTime.utc(day.year, day.month),
         DateTime.utc(day.year, day.month + 1, 0),

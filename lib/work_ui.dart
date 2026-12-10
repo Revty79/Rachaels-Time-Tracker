@@ -64,6 +64,54 @@ Future<DateTime?> pickDay(BuildContext context, DateTime day) => showDatePicker(
   lastDate: DateTime(2100),
 );
 
+String? payPeriodError(PayPeriod period) {
+  if (period.dayCount < 1) {
+    return 'The end date must be on or after the begin date.';
+  }
+  if (period.dayCount > maxPayPeriodDays) {
+    return 'Choose a pay period of up to $maxPayPeriodDays days.';
+  }
+  return null;
+}
+
+class PayPeriodDateFields extends StatelessWidget {
+  const PayPeriodDateFields({
+    super.key,
+    required this.period,
+    required this.onChanged,
+  });
+  final PayPeriod period;
+  final ValueChanged<PayPeriod> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      OutlinedButton.icon(
+        icon: const Icon(Icons.calendar_today_outlined),
+        label: Text('Pay period begins ${fullDate(period.first)}'),
+        onPressed: () async {
+          final date = await pickDay(context, period.first);
+          if (date != null && context.mounted) {
+            onChanged((first: civil(date), last: period.last));
+          }
+        },
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.calendar_today_outlined),
+        label: Text('Pay period ends ${fullDate(period.last)}'),
+        onPressed: () async {
+          final date = await pickDay(context, period.last);
+          if (date != null && context.mounted) {
+            onChanged((first: period.first, last: civil(date)));
+          }
+        },
+      ),
+    ],
+  );
+}
+
 void feedback(BuildContext context, String message, {SnackBarAction? action}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
@@ -127,13 +175,11 @@ class WorkHome extends StatefulWidget {
     required this.settings,
     required this.openReports,
     required this.openSchedule,
-    required this.openTimesheet,
   });
   final Store store;
   final Preferences settings;
   final VoidCallback openReports;
   final VoidCallback openSchedule;
-  final VoidCallback openTimesheet;
 
   @override
   State<WorkHome> createState() => WorkHomeState();
@@ -381,7 +427,6 @@ class WorkHomeState extends State<WorkHome> {
             refresh: refresh,
             openSchedule: widget.openSchedule,
             openReports: widget.openReports,
-            openTimesheet: widget.openTimesheet,
           ),
         ],
       );

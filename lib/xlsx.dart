@@ -336,8 +336,8 @@ ExcelSheet _timesheet(
     19,
     67,
     15,
-  ], singlePage: true);
-  _heading(sheet, 'Biweekly timesheet', data, practice, revision, generated);
+  ], singlePage: data.period.dayCount <= 16);
+  _heading(sheet, 'Timesheet', data, practice, revision, generated);
   sheet.heading([
     'Reporting date',
     'Actual recorded time',
@@ -445,7 +445,7 @@ ExcelSheet _activity(
     15,
     20,
     14,
-  ], singlePage: true);
+  ], singlePage: data.period.dayCount <= 31);
   _heading(
     sheet,
     'Daily activity summary',

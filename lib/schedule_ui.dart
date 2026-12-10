@@ -94,7 +94,11 @@ class _SchedulePageState extends State<SchedulePage> {
   }
 
   void refresh() {
-    if (mounted) setState(() => data = load());
+    if (mounted) {
+      setState(() {
+        data = load();
+      });
+    }
   }
 
   Future<void> toggleTimer(bool running) async {
@@ -172,6 +176,15 @@ class _SchedulePageState extends State<SchedulePage> {
       final today = dayKey(DateTime.now());
       return PageList(
         children: [
+          GuidedTarget(
+            'export_schedule',
+            child: OutlinedButton.icon(
+              onPressed: () =>
+                  openScheduleExport(context, widget.store, schedule, week),
+              icon: const Icon(Icons.ios_share),
+              label: const Text('Export Weekly Schedule'),
+            ),
+          ),
           GuidedTarget(
             'scheduling_timer',
             child: FilledButton.icon(
@@ -360,15 +373,6 @@ class _SchedulePageState extends State<SchedulePage> {
               onPressed: () => copy(schedule, week),
               icon: const Icon(Icons.copy),
               label: const Text('Copy this week'),
-            ),
-          ),
-          GuidedTarget(
-            'export_schedule',
-            child: OutlinedButton.icon(
-              onPressed: () =>
-                  openScheduleExport(context, widget.store, schedule, week),
-              icon: const Icon(Icons.ios_share),
-              label: const Text('Preview weekly Excel schedule'),
             ),
           ),
         ],
@@ -1052,8 +1056,9 @@ Future<void> openScheduleExport(
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             const Text(
-              'Review planned shifts, including unassigned coverage. Sharing opens your phone’s options.',
+              'Review the selected week, including unassigned shifts, before saving or sharing.',
             ),
+            ExportButtons(store: store, filename: filename, bytes: bytes),
             for (var index = 0; index < 7; index++)
               ExpansionTile(
                 title: Text(dayLabel(daysAfter(day, index))),
@@ -1075,7 +1080,6 @@ Future<void> openScheduleExport(
                 title: Text(schedule.name(entry.key)),
                 trailing: Text(hours(entry.value)),
               ),
-            ExportButtons(store: store, filename: filename, bytes: bytes),
           ],
         ),
       ),

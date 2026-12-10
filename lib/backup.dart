@@ -97,7 +97,7 @@ class BackupData {
     final decoded = jsonDecode(payload);
     if (decoded is! Map ||
         decoded['format'] != 'rachaels-timeclock-backup' ||
-        decoded['schema'] != Store.schemaVersion) {
+        ![6, Store.schemaVersion].contains(decoded['schema'])) {
       throw const FormatException(
         'This backup needs a compatible app version.',
       );
@@ -200,7 +200,8 @@ class BackupData {
       final prefs = Preferences.fromJson(
         jsonDecode(row['payload'] as String) as Map<String, dynamic>,
       );
-      if (prefs.workweek < 1 ||
+      if (prefs.selectedPayPeriod?.isValid == false ||
+          prefs.workweek < 1 ||
           prefs.workweek > 7 ||
           (prefs.ready && prefs.employee.trim().isEmpty) ||
           prefs.estimates.keys
@@ -219,7 +220,8 @@ class BackupData {
       final snapshot = ReportSnapshot(
         jsonDecode(row['snapshot'] as String) as Map<String, dynamic>,
       );
-      if (snapshot.days.length != 14 ||
+      if (!snapshot.period.isValid ||
+          snapshot.days.length != snapshot.period.dayCount ||
           !ReportLayout.values.any((layout) => layout.name == row['layout'])) {
         throw const FormatException(
           'A saved report in this backup is invalid.',

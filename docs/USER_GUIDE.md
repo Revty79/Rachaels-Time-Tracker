@@ -2,7 +2,7 @@
 
 ## Get started
 
-Enter your name and, if you want it on the timesheet, your employer’s name. Choose the first date of your current two-week pay period and the day your employer starts a workweek. Those can be different days. Set the estimates for the messages you handle and choose an appearance. Use **Settings → Edit settings** to change these choices later.
+Enter your name and, if you want it on the timesheet, your employer’s name. Enter **Pay period begins** and **Pay period ends**, including both dates you want on the report. For daily pay, choose the same date in both fields. Set the estimates for the messages you handle and choose an appearance. Use **Reports → Change Pay Period Dates** each time you need a different range. The optional **Week starts on** setting governs calendar weeks and weekly subtotals.
 
 Try **Learn with practice records**, or open **Help and learning** from Settings later. The practice workspace has its own sample work, mileage, schedules and reports. Use **Exit practice** to return to your actual records. Practice exports display a practice label.
 
@@ -20,15 +20,15 @@ Try **Learn with practice records**, or open **Help and learning** from Settings
 
 Open **Schedule → Caregivers** and add a display name and color. Select a date, tap **Add shift**, and choose times and a caregiver. A shift ending earlier on the clock than it starts continues into the next day. Unassigned shifts remain visible. If you repeat shifts or copy a week, read the preview before saving. Copies of shifts assigned to inactive caregivers appear as unassigned. An overnight shift contributes planned hours on each day it touches. Tap a saved shift to reassign, change, copy or cancel it.
 
-Tap **Start Scheduling Work** to time your own work. Tap **Stop Scheduling Work** when you finish, then add an optional note. If you are also clocked in, overlapping time counts once. Planned caregiver shifts stay in Schedule. Use **Preview weekly Excel schedule** for a separate schedule workbook.
+Tap **Start Scheduling Work** to time your own work. Tap **Stop Scheduling Work** when you finish, then add an optional note. If you are also clocked in, overlapping time counts once. Planned caregiver shifts stay in Schedule. Select a date in the week you want, then use **Export Weekly Schedule** at the top of Schedule. Review the dates and choose **Save a Copy** to save the separate Excel schedule.
 
 ## Prepare and share a timesheet
 
-Open **Reports**, choose the pay period, and tap **Generate Timesheet**. Review the dates, recorded time, estimates and mileage. Resolve questionable entries and finish running timers before marking the report submitted.
+Open **Reports**. Use **Change Pay Period Dates** to enter the exact dates and select **Save Dates**. For example, choose December 1–15 for the first half of the month and December 16–31 for the second. Choose **Export Timesheet**. Review the dates and choose the report type. Resolve questionable entries and finish running timers before marking the report submitted.
 
 Use **Standard timesheet** for the usual employer-facing report. Choose the detailed report or the combined workbook when you want to include supporting notes, and check the preview before sharing. A separate private export contains correction history.
 
-**Generate** stores a workbook under **Reports → Saved reports** and opens **Preview Timesheet**. Check **Pay period begins** and **Pay period ends** before sending. The daily **Time details** column lists the clocked intervals and credited activity time. Message counts appear in the activity summary and supporting detail. **Additional activity time** shows work credited separately from recorded time.
+**Preview Timesheet** creates the Excel workbook and stores it under **Reports → Saved reports**. Check **Pay period begins** and **Pay period ends** before sending. The daily **Time details** column lists the clocked intervals and credited activity time. Message counts appear in the activity summary and supporting detail. **Additional activity time** shows work credited separately from recorded time.
 
 Choose **Email or Share Timesheet** and select your email app if it appears. The app offers the Excel attachment with a suggested subject and message. Enter your employer’s address and send it from your email app. You can also select **Save a Copy**, choose a folder, and attach the saved file yourself. The app shows the save location. On Windows, **Open in spreadsheet app** opens that copy in the installed app associated with Excel files.
 

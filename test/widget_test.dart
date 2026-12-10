@@ -48,12 +48,12 @@ void main() {
     expect(find.text('Enter your name to continue.'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('employee')), 'Rachael');
     await tap('Continue');
-    expect(find.text('Your pay schedule'), findsOneWidget);
+    expect(find.text('Your pay period'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await settle();
     await tester.pumpWidget(Timeclock(open: (_) async => store!));
     await settle();
-    expect(find.text('Your pay schedule'), findsOneWidget);
+    expect(find.text('Your pay period'), findsOneWidget);
     final back = find.widgetWithText(OutlinedButton, 'Back');
     await tester.ensureVisible(back);
     await tester.tap(back);
@@ -82,6 +82,19 @@ void main() {
         await settle();
         expect(find.widgetWithText(AppBar, label), findsOneWidget);
         expect(tester.takeException(), isNull, reason: '$label at $size');
+        if (label == 'Schedule') {
+          expect(
+            find.text('Export Weekly Schedule').hitTestable(),
+            findsOneWidget,
+          );
+        }
+        if (label == 'Reports') {
+          expect(
+            find.text('Change Pay Period Dates').hitTestable(),
+            findsOneWidget,
+          );
+          expect(find.text('Export Timesheet').hitTestable(), findsOneWidget);
+        }
       }
     }
 
@@ -98,6 +111,53 @@ void main() {
     await tester.tap(find.text('Sent text'));
     await settle();
     expect(find.text('Sent text'), findsOneWidget);
+
+    await tester.pageBack();
+    await settle();
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Reports'));
+    await settle();
+    await tester.tap(find.text('Change Pay Period Dates'));
+    await settle();
+
+    Future<void> enterDate(String label, String date) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining(label),
+        ),
+      );
+      await settle();
+      await tester.tap(find.byTooltip('Switch to input'));
+      await settle();
+      await tester.enterText(find.byType(TextFormField), date);
+      await tester.tap(find.text('OK'));
+      await settle();
+    }
+
+    await enterDate('Pay period begins', '12/16/2026');
+    await enterDate('Pay period ends', '12/31/2026');
+    await tap('Save Dates');
+    final selected = await tester.runAsync(
+      () => store!.preferences(DateTime.now()),
+    );
+    expect(selected!.selectedPayPeriod, (
+      first: DateTime.utc(2026, 12, 16),
+      last: DateTime.utc(2026, 12, 31),
+    ));
+    await tester.tap(find.text('Export Timesheet'));
+    await settle();
+    await tap('Preview Timesheet');
+    expect(find.textContaining('Pay period ends Dec 31, 2026'), findsOneWidget);
+    expect(find.text('Save a Copy').hitTestable(), findsOneWidget);
+
+    await tester.pageBack();
+    await settle();
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Schedule'));
+    await settle();
+    await tester.tap(find.text('Export Weekly Schedule'));
+    await settle();
+    expect(find.text('Weekly schedule preview'), findsOneWidget);
+    expect(find.text('Save a Copy').hitTestable(), findsOneWidget);
   });
 
   testWidgets(

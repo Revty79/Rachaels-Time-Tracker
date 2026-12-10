@@ -47,7 +47,7 @@ const lessons = [
     LessonStep(
       'Home',
       'pay_period',
-      'Expand your current pay period to see time, miles and submission status. Use Preview Timesheet to start a report.',
+      'Expand your selected pay period to see time, miles and submission status. Use Export Timesheet to open Reports.',
     ),
   ]),
   Lesson('Forgotten work, corrections and notes', [
@@ -114,7 +114,7 @@ const lessons = [
     LessonStep(
       'Reports',
       'timesheet',
-      'Review the daily and weekly totals, then open Preview Timesheet to check the dates, time and mileage.',
+      'Use Change Pay Period Dates to choose the first and last dates, then open Export Timesheet.',
     ),
     LessonStep(
       'Reports',

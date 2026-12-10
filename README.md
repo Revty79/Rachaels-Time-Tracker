@@ -9,12 +9,12 @@ Open the signed APK in the `release/` folder on an Android device running Androi
 For a USB-connected test device, install with:
 
 ```powershell
-adb install -r release/Rachaels_Timeclock_1.0.1_Android.apk
+adb install -r release/Rachaels_Timeclock_1.0.2_Android.apk
 ```
 
 ## Open the portable Windows build
 
-Extract all of `release/Rachaels_Timeclock_1.0.1_Windows_x64.zip`, then double-click `RachaelsTimeclock.exe` in the extracted folder. Keep its DLLs and `data` folder beside it. Windows stores actual and Practice Mode records in separate SQLite files under `%LOCALAPPDATA%\RachaelsTimeclock`. Use **Settings → Backup and restore** to move records to another computer.
+Extract all of `release/Rachaels_Timeclock_1.0.2_Windows_x64.zip`, then double-click `RachaelsTimeclock.exe` in the extracted folder. Keep its DLLs and `data` folder beside it. Windows stores actual and Practice Mode records in separate SQLite files under `%LOCALAPPDATA%\RachaelsTimeclock`. Use **Settings → Backup and restore** to move records to another computer.
 
 ## Build from source
 
@@ -49,6 +49,7 @@ The iOS source is included. Building for an iPhone requires macOS, Xcode, CocoaP
 
 - [Using the app](docs/USER_GUIDE.md)
 - [Database and migration reference](docs/DATABASE.md)
+- [V1.0.2 pay period and export acceptance build](docs/COMPLETION_1.0.2.md)
 - [V1.0.1 Windows and Android completion report](docs/COMPLETION_1.0.1.md)
 - [V1.0.0 release and completion report](docs/COMPLETION.md)
 

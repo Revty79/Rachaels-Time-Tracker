@@ -216,4 +216,127 @@ void main() {
       );
     },
   );
+
+  test(
+    'exact pay periods survive the v6 upgrade, revision and backup',
+    () async {
+      final dir = await Directory.systemTemp.createTemp();
+      addTearDown(() => dir.delete(recursive: true));
+      final db = await databaseFactoryFfi.openDatabase(
+        '${dir.path}/timeclock.sqlite',
+        options: OpenDatabaseOptions(
+          version: 6,
+          onCreate: (db, version) => Store.migrate(db, 0, version),
+        ),
+      );
+      final oldStore = Store(db, practice: false);
+      final first = DateTime.utc(2026, 12, 16);
+      final last = DateTime.utc(2026, 12, 31);
+      var settings = Preferences.defaults(
+        first,
+      ).copy({'employee': 'QA Employee', 'ready': true});
+      settings = Preferences.fromJson(
+        Map.of(settings.values)..remove('period_end'),
+      );
+      await oldStore.savePreferences(settings);
+      final old = await oldStore.saveReport(
+        first,
+        settings,
+        ReportLayout.standard,
+        '',
+        makeReport,
+      );
+      await oldStore.submitReport(old, settings);
+      await db.close();
+
+      final store = await Store.open(
+        practice: false,
+        directory: dir.path,
+        factory: databaseFactoryFfi,
+      );
+      final restored = await Store.open(
+        practice: false,
+        directory: '${dir.path}/restore',
+        factory: databaseFactoryFfi,
+      );
+      addTearDown(() async {
+        await restored.db.close();
+        await store.db.close();
+      });
+      expect(await store.db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+      expect((await store.archivedReport(old.id)).bytes, old.bytes);
+      expect((await store.archivedReport(old.id)).submitted, isTrue);
+      settings = settings.withPayPeriod((first: first, last: last));
+      await store.savePreferences(settings);
+      for (final day in [daysAfter(first, -1), last, daysAfter(last, 1)]) {
+        await store.saveWork({
+          'kind': 'manual',
+          'local_day': dayKey(day),
+          'zone': 'America/Denver',
+          'category': 'Scheduling',
+          'classification': 'outside',
+          'seconds': 1800,
+        });
+        await store.saveMileage(day, units: 4200);
+      }
+
+      final full = await store.saveReport(
+        first,
+        settings,
+        ReportLayout.both,
+        '',
+        makeReport,
+        last: last,
+      );
+      final day = await store.saveReport(
+        first,
+        settings,
+        ReportLayout.standard,
+        '',
+        makeReport,
+        last: first,
+      );
+      expect(full.snapshot.period, (first: first, last: last));
+      expect(full.snapshot.days, hasLength(16));
+      expect(full.snapshot.combined, 1800);
+      expect(full.snapshot.total('miles'), 4200);
+      expect(day.snapshot.days, hasLength(1));
+      expect(day.snapshot.combined, 0);
+      expect(full.filename, contains('2026-12-16_to_2026-12-31'));
+      final february = await store.preview(
+        DateTime.utc(2028, 2, 16),
+        settings,
+        last: DateTime.utc(2028, 2, 29),
+      );
+      expect(february.days, hasLength(14));
+      expect(february.last, DateTime.utc(2028, 2, 29));
+      await expectLater(
+        store.preview(last, settings, last: first),
+        throwsFormatException,
+      );
+
+      await store.submitReport(full, settings);
+      await store.reopenPeriod(first, last: last);
+      final revised = await store.saveReport(
+        first,
+        settings,
+        ReportLayout.both,
+        '',
+        makeReport,
+        last: last,
+      );
+      expect(revised.revision, 2);
+      expect((await store.archivedReport(old.id)).status, 'submitted');
+      expect((await store.archivedReport(day.id)).status, 'draft');
+      final backup = await Backups(store).create();
+      await Backups(restored).restore(await Backups(restored).inspect(backup));
+      expect(
+        (await restored.preferences(first)).selectedPayPeriod,
+        full.snapshot.period,
+      );
+      expect((await restored.archivedReport(revised.id)).bytes, revised.bytes);
+      final qa = Directory('build/qa')..createSync(recursive: true);
+      File('${qa.path}/custom_period.xlsx').writeAsBytesSync(full.bytes);
+    },
+  );
 }

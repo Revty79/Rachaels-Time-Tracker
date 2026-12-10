@@ -33,9 +33,9 @@ void main() {
       final now = DateTime.now();
       final day = civil(now);
       final old = daysAfter(day, -14);
-      final settings = (await real.preferences(
-        day,
-      )).copy({'ready': true, 'employee': 'QA Employee'});
+      final settings = (await real.preferences(day))
+          .withPayPeriod(payPeriodStarting(day))
+          .copy({'ready': true, 'employee': 'QA Employee'});
       await real.savePreferences(settings);
       const zone = 'America/Denver';
       final oldWork = await real.saveWork({
@@ -71,9 +71,6 @@ void main() {
         calculate(work, day, 1, now.millisecondsSinceEpoch).single.combined,
         0,
       );
-      expect(dashboard.pending(day, day, work, now.millisecondsSinceEpoch), [
-        old,
-      ]);
       final report = await real.saveReport(
         old,
         settings,
@@ -81,11 +78,16 @@ void main() {
         '',
         makeReport,
       );
+      dashboard = await DashboardData.load(real, day);
+      expect(
+        dashboard.pending(day, settings, work, now.millisecondsSinceEpoch),
+        [payPeriodStarting(old)],
+      );
       await real.submitReport(report, settings);
       await real.markReviewed(day, work, dashboard.trips);
       dashboard = await DashboardData.load(real, day);
       expect(
-        dashboard.pending(day, day, work, now.millisecondsSinceEpoch),
+        dashboard.pending(day, settings, work, now.millisecondsSinceEpoch),
         isEmpty,
       );
       expect(dashboard.reviewStatus(day, work), 'Reviewed today');

@@ -25,10 +25,17 @@ class ReportSnapshot {
   static Future<ReportSnapshot> read(
     DatabaseExecutor db,
     Preferences prefs,
-    DateTime first,
+    PayPeriod period,
     int now,
   ) async {
-    final dates = List.generate(14, (index) => daysAfter(first, index));
+    if (!period.isValid) {
+      throw const FormatException('Choose dates within a 366-day pay period.');
+    }
+    final first = period.first;
+    final dates = List.generate(
+      period.dayCount,
+      (index) => daysAfter(first, index),
+    );
     final records = await db.query(
       'work',
       where: 'deleted = 0',
@@ -47,12 +54,19 @@ class ReportSnapshot {
       dates.last,
     );
     final allocated = <String, List<int>>{};
-    final totals = calculate(records, first, 14, now, credited: allocated);
+    final totals = calculate(
+      records,
+      first,
+      dates.length,
+      now,
+      credited: allocated,
+    );
     return ReportSnapshot({
       'employee': prefs.employee,
       'employer': prefs.employer,
       'workweek': prefs.workweek,
       'first': dayKey(first),
+      if (dates.length != defaultPayPeriodDays) 'last': dayKey(period.last),
       'days': [
         for (final (index, total) in totals.indexed)
           {
@@ -77,7 +91,10 @@ class ReportSnapshot {
   String get employer => data['employer'] as String;
   int get workweek => data['workweek'] as int;
   DateTime get first => DateTime.parse('${data['first']}T00:00:00Z');
-  DateTime get last => daysAfter(first, 13);
+  DateTime get last => data['last'] == null
+      ? payPeriodStarting(first).last
+      : DateTime.parse('${data['last']}T00:00:00Z');
+  PayPeriod get period => (first: first, last: last);
   List<RowData> get days => _rows('days');
   List<RowData> get work => _rows('work');
   List<RowData> get mileage => _rows('mileage');
@@ -93,9 +110,10 @@ class ReportSnapshot {
 
   List<(int, int)> get weeks {
     final result = <(int, int)>[];
+    final count = period.dayCount;
     var start = 0;
-    for (var end = 1; end <= 14; end++) {
-      if (end == 14 || daysAfter(first, end).weekday == workweek) {
+    for (var end = 1; end <= count; end++) {
+      if (end == count || daysAfter(first, end).weekday == workweek) {
         result.add((start, end));
         start = end;
       }
@@ -106,11 +124,12 @@ class ReportSnapshot {
   List<RowData> detailRows() {
     final allocations = allocated;
     final output = <RowData>[];
+    final count = period.dayCount;
     for (final row in work) {
       final from = row['start_at'] as int?;
       final to = row['end_at'] as int?;
       final zone = row['zone'] as String;
-      for (var index = 0; index < 14; index++) {
+      for (var index = 0; index < count; index++) {
         final day = daysAfter(first, index);
         if (!appliesToDay(row, day, to ?? from ?? 0) &&
             (allocations[row['id']]?[index] ?? 0) == 0) {
@@ -326,23 +345,25 @@ Preferences _settings(List<RowData> rows, Preferences fallback) => rows.isEmpty
       );
 
 extension Reports on Store {
-  Future<ReportSnapshot> preview(DateTime start, Preferences settings) =>
-      db.transaction(
-        (txn) => ReportSnapshot.read(
-          txn,
-          settings,
-          start,
-          DateTime.now().millisecondsSinceEpoch,
-        ),
-      );
+  Future<ReportSnapshot> preview(
+    DateTime start,
+    Preferences settings, {
+    DateTime? last,
+  }) => db.transaction(
+    (txn) => ReportSnapshot.read(txn, settings, (
+      first: civil(start),
+      last: last == null ? payPeriodStarting(start).last : civil(last),
+    ), DateTime.now().millisecondsSinceEpoch),
+  );
 
   Future<ArchivedReport> saveReport(
     DateTime first,
     Preferences fallback,
     ReportLayout layout,
     String comments,
-    MakeWorkbook workbook,
-  ) async => db.transaction((txn) async {
+    MakeWorkbook workbook, {
+    DateTime? last,
+  }) async => db.transaction((txn) async {
     if (layout == ReportLayout.personal) {
       throw ArgumentError(
         'Private corrections are not archived with timesheets.',
@@ -350,12 +371,10 @@ extension Reports on Store {
     }
     final prefs = _settings(await txn.query('preferences'), fallback);
     final generated = DateTime.now();
-    final snap = await ReportSnapshot.read(
-      txn,
-      prefs,
-      first,
-      generated.millisecondsSinceEpoch,
-    );
+    final snap = await ReportSnapshot.read(txn, prefs, (
+      first: civil(first),
+      last: last == null ? payPeriodStarting(first).last : civil(last),
+    ), generated.millisecondsSinceEpoch);
     await txn.insert('periods', {
       'id': Store.id.v4(),
       'start_day': dayKey(first),
@@ -363,8 +382,8 @@ extension Reports on Store {
     }, conflictAlgorithm: ConflictAlgorithm.ignore);
     final period = (await txn.query(
       'periods',
-      where: 'start_day = ?',
-      whereArgs: [dayKey(first)],
+      where: 'start_day = ? AND end_day = ?',
+      whereArgs: [dayKey(first), dayKey(snap.last)],
     )).single;
     final previous = (await txn.query(
       'reports',
@@ -418,7 +437,7 @@ extension Reports on Store {
   Future<List<RowData>> reportIndex() => db.rawQuery('''
     SELECT v.id, v.revision, v.filename, v.generated_at, v.submitted_at, v.layout, r.status, p.start_day, p.end_day
     FROM report_revisions v JOIN reports r ON r.id = v.report_id
-    JOIN periods p ON p.id = r.period_id ORDER BY p.start_day DESC, v.revision DESC
+    JOIN periods p ON p.id = r.period_id ORDER BY p.start_day DESC, p.end_day DESC, v.revision DESC
   ''');
 
   Future<ArchivedReport> archivedReport(String id) async {
@@ -429,13 +448,17 @@ extension Reports on Store {
     return ArchivedReport(row, row['status'] as String);
   }
 
-  Future<void> reopenPeriod(DateTime day) async {
+  Future<void> reopenPeriod(DateTime day, {DateTime? last}) async {
     await db.rawUpdate(
       '''
       UPDATE reports SET status = 'reopened', reopened_at = ?
-      WHERE status = 'submitted' AND period_id = (SELECT id FROM periods WHERE start_day = ?)
+      WHERE status = 'submitted' AND period_id = (SELECT id FROM periods WHERE start_day = ? AND end_day = ?)
     ''',
-      [DateTime.now().millisecondsSinceEpoch, dayKey(day)],
+      [
+        DateTime.now().millisecondsSinceEpoch,
+        dayKey(day),
+        dayKey(last ?? payPeriodStarting(day).last),
+      ],
     );
   }
 
@@ -461,7 +484,7 @@ extension Reports on Store {
     final current = await ReportSnapshot.read(
       txn,
       _settings(await txn.query('preferences'), fallback),
-      selected.snapshot.first,
+      selected.snapshot.period,
       now.millisecondsSinceEpoch,
     );
     if (current.needsReview) {
@@ -488,6 +511,11 @@ extension Reports on Store {
     );
   });
 }
+
+PayPeriod reportPeriod(RowData row) => (
+  first: DateTime.parse('${row['start_day']}T00:00:00Z'),
+  last: DateTime.parse('${row['end_day']}T00:00:00Z'),
+);
 
 String reportFilename(
   ReportSnapshot snap,

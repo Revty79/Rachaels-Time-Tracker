@@ -29,11 +29,11 @@ def totals(sheet, label):
     return next(list(row) for row in sheet.values if row[1] == label)
 
 
-def check_employer_wording(workbook, first):
+def check_employer_wording(workbook, first, last=None):
     for sheet in workbook:
         period = totals(sheet, "Pay period begins")
         assert period[2] == first
-        assert period[4:6] == ["Pay period ends", first + timedelta(days=13)]
+        assert period[4:6] == ["Pay period ends", last or first + timedelta(days=13)]
         for row in sheet.values:
             assert all("estimated" not in str(value).casefold() for value in row)
 
@@ -93,6 +93,18 @@ def main():
         assert all(row[3] - row[2] == timedelta(days=1) and row[6] == timedelta(hours=3)
                    for row in rows)
         print("PASS: weekly schedule dates, overnight hours, caregiver totals and unassigned coverage.")
+    custom_path = output / "custom_period.xlsx"
+    if custom_path.exists():
+        custom, _ = load(custom_path, ["Timesheet", "Activity summary", "Supporting work"])
+        first, last = datetime(2026, 12, 16), datetime(2026, 12, 31)
+        check_employer_wording(custom, first, last)
+        days = [row for row in custom["Timesheet"].values if isinstance(row[1], datetime)]
+        assert [row[1] for row in days] == [first + timedelta(days=i) for i in range(16)]
+        period_total = totals(custom["Timesheet"], "Pay-period total")
+        assert period_total[2:5] == [timedelta(minutes=30), timedelta(), timedelta(minutes=30)]
+        assert period_total[6] == 4.2
+        assert totals(custom["Supporting work"], "Pay-period total")[8:11] == [period_total[2], period_total[3], period_total[6]]
+        print("PASS: exact December 16–31 workbook dates, last-day activity and supporting totals.")
     print("PASS: workbook structure, formulas, 14 daily figures, week totals, time precision, mileage and supporting detail.")
 
 

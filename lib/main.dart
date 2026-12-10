@@ -1,18 +1,16 @@
 import 'package:flutter/material.dart';
 
-import 'calendar.dart';
 import 'app_lock.dart';
 import 'backup_ui.dart';
 import 'practice.dart';
 import 'report_ui.dart';
-import 'report_data.dart';
 import 'schedule_ui.dart';
 import 'guidance.dart';
 import 'store.dart';
 import 'work.dart';
 import 'work_ui.dart';
 
-const version = '1.0.1';
+const version = '1.0.2';
 const destinations = ['Home', 'Schedule', 'History', 'Reports', 'Settings'];
 const weekdayNames = [
   'Monday',
@@ -329,35 +327,6 @@ class _WorkspaceState extends State<Workspace> {
                     setState(() => page = destinations.indexOf('Reports')),
                 openSchedule: () =>
                     setState(() => page = destinations.indexOf('Schedule')),
-                openTimesheet: () async {
-                  final period = periodStart(
-                    DateTime.now(),
-                    widget.settings.anchor,
-                  );
-                  final reports = await widget.store.reportIndex();
-                  if (!context.mounted) return;
-                  if (reports.any(
-                    (row) =>
-                        row['start_day'] == dayKey(period) &&
-                        row['status'] == 'submitted',
-                  )) {
-                    setState(() => page = destinations.indexOf('Reports'));
-                    return;
-                  }
-                  await Navigator.push<void>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ReportFlow(
-                        store: widget.store,
-                        settings: widget.settings,
-                        first: period,
-                      ),
-                    ),
-                  );
-                  if (context.mounted) {
-                    setState(() => page = destinations.indexOf('Reports'));
-                  }
-                },
               ),
               'Schedule' => SchedulePage(
                 store: widget.store,
@@ -370,6 +339,7 @@ class _WorkspaceState extends State<Workspace> {
               'Reports' => ReportPage(
                 store: widget.store,
                 settings: widget.settings,
+                savePeriod: widget.save,
               ),
               _ => _settingsPage(context),
             },
@@ -406,7 +376,7 @@ class _WorkspaceState extends State<Workspace> {
         style: Theme.of(context).textTheme.headlineSmall,
       ),
       const Text(
-        'Update your details, pay period, appearance and communication estimates.',
+        'Update your details, default pay period, appearance and communication estimates.',
       ),
       if (!widget.store.practice)
         FilledButton.tonalIcon(
@@ -531,7 +501,7 @@ Future<void> showHelp(
         'Schedule' =>
           'Choose a day, then add or edit a caregiver shift. Start Scheduling Work tracks the time you spend scheduling. Shifts show planned caregiver hours.',
         _ =>
-          'Edit your name, pay schedule and preferences here. Open practice mode to learn using separate records.',
+          'Edit your name, pay period dates and preferences here. Open practice mode to learn using separate records.',
       }),
       if (learn != null)
         OutlinedButton(
@@ -573,8 +543,19 @@ class _SetupState extends State<Setup> {
 
   Future<void> next(int target) async {
     if (target > step && !key.currentState!.validate()) return;
+    if (step == 1 && target > step) {
+      final issue = payPeriodError(draft.payPeriodFor(DateTime.now()));
+      if (issue != null) {
+        setState(() => error = issue);
+        return;
+      }
+    }
     final completed = target == 4;
-    final updated = draft.copy({
+    final datesToSave =
+        payPeriodError(draft.payPeriodFor(DateTime.now())) == null
+        ? draft
+        : draft.withPayPeriod(widget.settings.payPeriodFor(DateTime.now()));
+    final updated = datesToSave.copy({
       'step': completed ? 0 : target,
       'ready': completed || draft.ready,
     });
@@ -622,7 +603,7 @@ class _SetupState extends State<Setup> {
           Text(
             const [
               'Your details',
-              'Your pay schedule',
+              'Your pay period',
               'Communication estimates',
               'Appearance and storage',
             ][step],
@@ -684,34 +665,14 @@ class _SetupState extends State<Setup> {
     ],
     1 => [
       const Text(
-        'Choose the first date on your current two-week pay period. If it starts on a Wednesday, choose that Wednesday.',
+        'Choose the first and last dates your timesheet should cover. You can change them in Reports whenever a new pay period begins.',
       ),
-      OutlinedButton.icon(
-        icon: const Icon(Icons.calendar_today_outlined),
-        label: Text('Pay period starts ${dayLabel(draft.anchor)}'),
-        onPressed: () async {
-          final picked = await showDatePicker(
-            context: context,
-            initialDate: draft.anchor,
-            firstDate: DateTime(2000),
-            lastDate: DateTime(2100),
-          );
-          if (picked != null && mounted) change('anchor', dayKey(picked));
-        },
-      ),
-      const Text(
-        'Choose the day your employer starts each workweek. It can differ from the first day of the pay period.',
-      ),
-      DropdownButtonFormField<int>(
-        initialValue: draft.workweek,
-        decoration: const InputDecoration(labelText: 'Workweek starts'),
-        items: [
-          for (var i = 0; i < 7; i++)
-            DropdownMenuItem(value: i + 1, child: Text(weekdayNames[i])),
-        ],
-        onChanged: (value) {
-          if (value != null) change('workweek', value);
-        },
+      PayPeriodDateFields(
+        period: draft.payPeriodFor(DateTime.now()),
+        onChanged: (selected) => setState(() {
+          draft = draft.withPayPeriod(selected);
+          error = null;
+        }),
       ),
     ],
     2 => [
@@ -757,6 +718,21 @@ class _SetupState extends State<Setup> {
           if (value != null) change('appearance', value);
         },
       ),
+      if (widget.editing)
+        DropdownButtonFormField<int>(
+          initialValue: draft.workweek,
+          decoration: const InputDecoration(
+            labelText: 'Week starts on',
+            helperText: 'For the calendar and weekly subtotals',
+          ),
+          items: [
+            for (var i = 0; i < 7; i++)
+              DropdownMenuItem(value: i + 1, child: Text(weekdayNames[i])),
+          ],
+          onChanged: (value) {
+            if (value != null) change('workweek', value);
+          },
+        ),
     ],
   };
 }

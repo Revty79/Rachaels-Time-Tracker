@@ -29,6 +29,7 @@ class Preferences {
     'employee': '',
     'employer': '',
     'anchor': dayKey(today),
+    'period_end': dayKey(today),
     'workweek': DateTime.monday,
     'appearance': 'system',
     'estimates': defaultEstimates,
@@ -40,6 +41,16 @@ class Preferences {
   String get employee => values['employee'] as String;
   String get employer => values['employer'] as String;
   DateTime get anchor => DateTime.parse('${values['anchor']}T00:00:00Z');
+  PayPeriod? get selectedPayPeriod {
+    final end = values['period_end'] as String?;
+    return end == null
+        ? null
+        : (first: anchor, last: DateTime.parse('${end}T00:00:00Z'));
+  }
+
+  PayPeriod payPeriodFor(DateTime day) =>
+      selectedPayPeriod ?? payPeriodStarting(periodStart(day, anchor));
+
   int get workweek => values['workweek'] as int;
   String get appearance => values['appearance'] as String;
   Map<String, int> get estimates =>
@@ -49,6 +60,9 @@ class Preferences {
 
   Preferences copy(Map<String, dynamic> updates) =>
       Preferences.fromJson({...values, ...updates});
+
+  Preferences withPayPeriod(PayPeriod period) =>
+      copy({'anchor': dayKey(period.first), 'period_end': dayKey(period.last)});
 }
 
 class Store {
@@ -57,7 +71,7 @@ class Store {
   final Database db;
   final bool practice;
   static const id = Uuid();
-  static const schemaVersion = 6;
+  static const schemaVersion = 7;
 
   static Future<Store> open({
     required bool practice,
@@ -141,7 +155,40 @@ class Store {
         failed INTEGER NOT NULL DEFAULT 0, blocked_until INTEGER NOT NULL DEFAULT 0
       )''');
     }
+    if (from < 7 && to >= 7) {
+      for (final sql in schemaV7) {
+        await db.execute(sql);
+      }
+    }
   }
+
+  static const schemaV7 = [
+    '''CREATE TABLE periods_v7 (
+      id TEXT PRIMARY KEY, start_day TEXT NOT NULL, end_day TEXT NOT NULL,
+      CHECK (end_day >= start_day), UNIQUE(start_day, end_day)
+    )''',
+    '''CREATE TABLE reports_v7 (
+      id TEXT PRIMARY KEY, period_id TEXT NOT NULL REFERENCES periods_v7(id),
+      status TEXT NOT NULL, reopened_at INTEGER
+    )''',
+    '''CREATE TABLE report_revisions_v7 (
+      id TEXT PRIMARY KEY, report_id TEXT NOT NULL REFERENCES reports_v7(id),
+      revision INTEGER NOT NULL, generated_at INTEGER NOT NULL, submitted_at INTEGER,
+      snapshot TEXT NOT NULL, filename TEXT NOT NULL, workbook BLOB NOT NULL,
+      layout TEXT NOT NULL DEFAULT 'standard', comments TEXT NOT NULL DEFAULT '',
+      UNIQUE(report_id, revision)
+    )''',
+    'INSERT INTO periods_v7 SELECT * FROM periods',
+    'INSERT INTO reports_v7 SELECT * FROM reports',
+    'INSERT INTO report_revisions_v7 SELECT * FROM report_revisions',
+    'DROP TABLE report_revisions',
+    'DROP TABLE reports',
+    'DROP TABLE periods',
+    'ALTER TABLE periods_v7 RENAME TO periods',
+    'ALTER TABLE reports_v7 RENAME TO reports',
+    'ALTER TABLE report_revisions_v7 RENAME TO report_revisions',
+    'CREATE UNIQUE INDEX one_report_per_period ON reports(period_id)',
+  ];
 
   static const schemaV5 = [
     '''CREATE TABLE caregivers (
