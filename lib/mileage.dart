@@ -1,4 +1,5 @@
 import 'calendar.dart';
+import 'jobs.dart';
 import 'store.dart';
 import 'work.dart';
 
@@ -86,7 +87,9 @@ extension Mileage on Store {
       'created_at': original?['created_at'] ?? now,
     };
     if (original == null) {
-      await db.insert('mileage', row);
+      await db.transaction((txn) async {
+        await txn.insert('mileage', {...row, 'job_id': await entryJobId(txn)});
+      });
     } else {
       await db.transaction(
         (txn) => changeRecord(txn, 'mileage', original, row),

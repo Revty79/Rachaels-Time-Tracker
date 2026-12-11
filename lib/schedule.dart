@@ -208,10 +208,10 @@ extension Schedule on Store {
   }) async {
     final name = label.trim();
     if (name.isEmpty || name.length > 80) {
-      throw const FormatException('Enter a caregiver display name.');
+      throw const FormatException('Enter a display name.');
     }
     if (!caregiverColors.containsValue(color)) {
-      throw const FormatException('Choose a caregiver color.');
+      throw const FormatException('Choose a color.');
     }
     final id = original?['id'] as String? ?? Store.id.v4();
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -264,7 +264,7 @@ extension Schedule on Store {
             allCaregivers[caregiver]?['deleted'] != 0 &&
             caregiver != previous?.caregiver) {
           throw const FormatException(
-            'Choose an active caregiver or leave the shift unassigned.',
+            'Choose an active person or leave the shift unassigned.',
           );
         }
         final row = {

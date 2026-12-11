@@ -44,9 +44,19 @@ void main() {
 
     await tester.pumpWidget(Timeclock(open: (_) async => store!));
     await settle();
+    expect(find.text('Work Time Tracker'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const ValueKey('employee')))
+          .initialValue,
+      isEmpty,
+    );
     await tap('Continue');
     expect(find.text('Enter your name to continue.'), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('employee')), 'Rachael');
+    await tester.enterText(
+      find.byKey(const ValueKey('employee')),
+      'Alex Rivera',
+    );
     await tap('Continue');
     expect(find.text('Your pay period'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -62,7 +72,7 @@ void main() {
       tester
           .widget<TextFormField>(find.byKey(const ValueKey('employee')))
           .initialValue,
-      'Rachael',
+      'Alex Rivera',
     );
     await tap('Continue');
     await tap('Continue');
@@ -158,6 +168,54 @@ void main() {
     await settle();
     expect(find.text('Weekly schedule preview'), findsOneWidget);
     expect(find.text('Save a Copy').hitTestable(), findsOneWidget);
+
+    await tester.pageBack();
+    await settle();
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Settings'));
+    await settle();
+    await tester.tap(find.text('Jobs and rates'));
+    await settle();
+    await tester.tap(find.text('Add job'));
+    await settle();
+    Future<void> fillJob(String label, String value) =>
+        tester.enterText(find.widgetWithText(TextFormField, label), value);
+    await fillJob('Job name', 'Design');
+    await fillJob('Client name', 'Acme Studio');
+    await fillJob('Hourly rate (USD)', '27.50');
+    await tap('Save job');
+    expect(find.text('Design'), findsOneWidget);
+
+    await tester.pageBack();
+    await settle();
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Home'));
+    await settle();
+    await tester.tap(find.text('No job'));
+    await settle();
+    await tester.tap(find.text('Design (Acme Studio)').last);
+    await settle();
+    await tester.runAsync(
+      () => store!.saveWork({
+        'kind': 'manual',
+        'local_day': '2026-12-16',
+        'zone': 'UTC',
+        'category': 'Regular work',
+        'classification': 'outside',
+        'seconds': 2700,
+      }),
+    );
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Reports'));
+    await settle();
+    await tester.tap(find.text('All work'));
+    await settle();
+    await tester.tap(find.text('Design (Acme Studio)').last);
+    await settle();
+    await tester.tap(find.text('Export Invoice'));
+    await settle();
+    expect(find.textContaining('Bill to Acme Studio'), findsOneWidget);
+    await tap('Preview Invoice');
+    final due = find.text('\$20.63');
+    await tester.scrollUntilVisible(due, 120);
+    expect(due, findsOneWidget);
   });
 
   testWidgets(

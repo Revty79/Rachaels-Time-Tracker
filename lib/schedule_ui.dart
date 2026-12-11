@@ -210,7 +210,7 @@ class _SchedulePageState extends State<SchedulePage> {
               child: const Text('Finish the other running task'),
             ),
           const Text(
-            'Use the timer for the time you spend scheduling. Shifts below show planned caregiver hours.',
+            'Use the timer for the time you spend scheduling. Shifts below show planned hours.',
           ),
           GuidedTarget(
             'roster',
@@ -225,7 +225,7 @@ class _SchedulePageState extends State<SchedulePage> {
                 refresh();
               },
               icon: const Icon(Icons.groups_outlined),
-              label: const Text('Caregivers'),
+              label: const Text('People'),
             ),
           ),
           Wrap(
@@ -351,7 +351,7 @@ class _SchedulePageState extends State<SchedulePage> {
               ),
             ),
           ExpansionTile(
-            title: const Text('Scheduled hours by caregiver'),
+            title: const Text('Scheduled hours by person'),
             children: [
               for (final entry in schedule.hoursFor(week, 7).entries)
                 ListTile(
@@ -458,7 +458,7 @@ class _CaregiverRosterState extends State<CaregiverRoster> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
-          title: Text(original == null ? 'Add caregiver' : 'Edit caregiver'),
+          title: Text(original == null ? 'Add person' : 'Edit person'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -498,10 +498,10 @@ class _CaregiverRosterState extends State<CaregiverRoster> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Active caregiver'),
+                  title: const Text('Active'),
                   value: active,
                   subtitle: const Text(
-                    'Inactive caregivers keep their past shifts.',
+                    'People keep their past shifts when you make them inactive.',
                   ),
                   onChanged: (value) => update(() => active = value),
                 ),
@@ -528,7 +528,7 @@ class _CaregiverRosterState extends State<CaregiverRoster> {
                         );
                         if (context.mounted) {
                           Navigator.pop(context);
-                          feedback(context, 'Caregiver saved.');
+                          feedback(context, 'Person saved.');
                         }
                       } catch (exception) {
                         if (context.mounted) {
@@ -539,7 +539,7 @@ class _CaregiverRosterState extends State<CaregiverRoster> {
                         }
                       }
                     },
-              child: const Text('Save caregiver'),
+              child: const Text('Save person'),
             ),
           ],
         ),
@@ -550,18 +550,18 @@ class _CaregiverRosterState extends State<CaregiverRoster> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(practiceTitle(widget.store, 'Caregivers'))),
+    appBar: AppBar(title: Text(practiceTitle(widget.store, 'People'))),
     body: FutureBuilder(
       future: data,
       builder: (context, snapshot) => PageList(
         children: [
           const Text(
-            'Add the caregivers you schedule. Tap a name to update it or make the caregiver inactive.',
+            'Add the people you schedule. Tap a name to edit it or make that person inactive.',
           ),
           FilledButton.icon(
             onPressed: () => edit(null),
             icon: const Icon(Icons.person_add_alt),
-            label: const Text('Add caregiver'),
+            label: const Text('Add person'),
           ),
           for (final person in snapshot.data?.caregivers.values ?? <RowData>[])
             Card(
@@ -756,7 +756,7 @@ class _ShiftEditorState extends State<ShiftEditor> {
         title: Text(
           practiceTitle(
             widget.store,
-            widget.original == null ? 'New caregiver shift' : 'Caregiver shift',
+            widget.original == null ? 'New shift' : 'Shift',
           ),
         ),
       ),
@@ -765,7 +765,7 @@ class _ShiftEditorState extends State<ShiftEditor> {
           Text(
             canceled
                 ? 'This historical shift was canceled.'
-                : 'Choose the shift date, times and caregiver. Leave it unassigned if you still need coverage.',
+                : 'Choose the shift date and times. Assign it to someone or leave it unassigned if you still need coverage.',
           ),
           OutlinedButton(
             onPressed: canceled || busy
@@ -794,7 +794,7 @@ class _ShiftEditorState extends State<ShiftEditor> {
           DropdownButtonFormField<String>(
             initialValue: caregiver ?? '',
             isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Assigned caregiver'),
+            decoration: const InputDecoration(labelText: 'Assigned to'),
             items: [
               const DropdownMenuItem(value: '', child: Text('Unassigned')),
               for (final person in widget.schedule.caregivers.entries)
@@ -986,7 +986,7 @@ Future<bool> previewShifts(
                         (person) => person['deleted'] == 1,
                       ))
                     const Text(
-                      'Copies of shifts assigned to inactive caregivers appear as unassigned.',
+                      'When you copy shifts from inactive people, the new shifts are unassigned.',
                     ),
                   for (final draft in drafts)
                     ListTile(
@@ -1041,7 +1041,7 @@ Future<void> openScheduleExport(
   final bytes = makeScheduleWorkbook(schedule, day, practice: store.practice);
   final last = daysAfter(day, 6);
   final filename =
-      '${store.practice ? 'PRACTICE_' : ''}Caregiver_Schedule_${dayKey(day)}_to_${dayKey(last)}.xlsx';
+      '${store.practice ? 'PRACTICE_' : ''}Weekly_Schedule_${dayKey(day)}_to_${dayKey(last)}.xlsx';
   await Navigator.push<void>(
     context,
     MaterialPageRoute(

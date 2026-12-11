@@ -1,8 +1,12 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rachaels_timeclock/backup.dart';
 import 'package:rachaels_timeclock/calendar.dart';
+import 'package:rachaels_timeclock/jobs.dart';
 import 'package:rachaels_timeclock/mileage.dart';
 import 'package:rachaels_timeclock/report_data.dart';
 import 'package:rachaels_timeclock/store.dart';
@@ -239,14 +243,64 @@ void main() {
         Map.of(settings.values)..remove('period_end'),
       );
       await oldStore.savePreferences(settings);
-      final old = await oldStore.saveReport(
-        first,
+      final legacyPeriod = payPeriodStarting(first);
+      final now = DateTime.now();
+      final snapshot = await ReportSnapshot.read(
+        db,
         settings,
-        ReportLayout.standard,
-        '',
-        makeReport,
+        legacyPeriod,
+        now.millisecondsSinceEpoch,
       );
-      await oldStore.submitReport(old, settings);
+      await db.insert('periods', {
+        'id': 'legacy-period',
+        'start_day': dayKey(legacyPeriod.first),
+        'end_day': dayKey(legacyPeriod.last),
+      });
+      await db.insert('reports', {
+        'id': 'legacy-report',
+        'period_id': 'legacy-period',
+        'status': 'submitted',
+      });
+      final old = ArchivedReport({
+        'id': 'legacy-revision',
+        'report_id': 'legacy-report',
+        'revision': 1,
+        'generated_at': now.millisecondsSinceEpoch,
+        'submitted_at': now.millisecondsSinceEpoch,
+        'snapshot': jsonEncode(snapshot.data),
+        'filename': 'legacy.xlsx',
+        'workbook': makeReport(
+          snapshot,
+          ReportLayout.standard,
+          1,
+          now,
+          '',
+          false,
+        ),
+        'layout': 'standard',
+        'comments': '',
+      }, 'submitted');
+      await db.insert('report_revisions', old.row);
+      final legacy = BackupData(
+        {
+          for (final table in backupTables)
+            if (table != 'jobs') table: await db.query(table),
+        },
+        false,
+        now.millisecondsSinceEpoch,
+      );
+      final envelope = jsonDecode(utf8.decode(legacy.encode())) as Map;
+      final payload = jsonDecode(envelope['payload'] as String) as Map;
+      payload['schema'] = 6;
+      final legacyPayload = jsonEncode(payload);
+      final legacyBytes = Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'payload': legacyPayload,
+            'sha256': sha256.convert(utf8.encode(legacyPayload)).toString(),
+          }),
+        ),
+      );
       await db.close();
 
       final store = await Store.open(
@@ -266,6 +320,11 @@ void main() {
       expect(await store.db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
       expect((await store.archivedReport(old.id)).bytes, old.bytes);
       expect((await store.archivedReport(old.id)).submitted, isTrue);
+      await Backups(
+        restored,
+      ).restore(await Backups(restored).inspect(legacyBytes));
+      expect((await restored.archivedReport(old.id)).bytes, old.bytes);
+      expect(await restored.jobs(), isEmpty);
       settings = settings.withPayPeriod((first: first, last: last));
       await store.savePreferences(settings);
       for (final day in [daysAfter(first, -1), last, daysAfter(last, 1)]) {
@@ -339,4 +398,168 @@ void main() {
       File('${qa.path}/custom_period.xlsx').writeAsBytesSync(full.bytes);
     },
   );
+
+  test('job invoices isolate work, mileage, rates and revisions', () async {
+    final directory = await Directory.systemTemp.createTemp();
+    final store = await Store.open(
+      practice: false,
+      directory: directory.path,
+      factory: databaseFactoryFfi,
+    );
+    final restored = await Store.open(
+      practice: false,
+      directory: '${directory.path}/restored',
+      factory: databaseFactoryFfi,
+    );
+    addTearDown(() async {
+      await restored.db.close();
+      await store.db.close();
+      await directory.delete(recursive: true);
+    });
+    final first = DateTime.utc(2026, 11, 30);
+    final last = daysAfter(first, 1);
+    final prefs = Preferences.defaults(first).copy({
+      'employee': 'Taylor Morgan',
+      'employer': 'General employer',
+      'ready': true,
+    });
+    await store.savePreferences(prefs);
+    await store.saveJob('Design', 'Acme Studio', parseHourlyRate('27.50'));
+    await store.saveJob('Research', 'Bright Work', parseHourlyRate('50'));
+    final [design, research] = await store.jobs();
+    expect(parseHourlyRate('0'), isNull);
+    expect(parseHourlyRate('-27'), isNull);
+    expect(parseHourlyRate('1.234'), isNull);
+    expect(parseHourlyRate('1.2'), 120);
+    expect(invoiceAmountCents(2700, design.rateCents), 2063);
+    Future<String> manual(DateTime day, int seconds) => store.saveWork({
+      'kind': 'manual',
+      'local_day': dayKey(day),
+      'zone': 'UTC',
+      'category': 'Regular work',
+      'classification': 'outside',
+      'seconds': seconds,
+    });
+    final prior = await manual(last, 900);
+    await store.selectEntryJob(design.id);
+    await manual(first, 1800);
+    await store.saveMileage(last, units: 1250);
+    await store.assignJob(
+      'work',
+      await store.recordById('work', prior),
+      design.id,
+    );
+    await store.selectEntryJob(research.id);
+    await manual(last, 5400);
+    await store.saveMileage(last, units: 3000);
+    final general = await store.preview(first, prefs, last: last);
+    expect(general.combined, 8100);
+    expect(general.total('miles'), 4250);
+    final invoice = await store.saveReport(
+      first,
+      prefs,
+      ReportLayout.standard,
+      '',
+      makeReport,
+      last: last,
+      jobId: design.id,
+    );
+    expect(invoice.snapshot.job?.client, 'Acme Studio');
+    expect(invoice.snapshot.combined, 2700);
+    expect(invoice.snapshot.total('miles'), 1250);
+    await store.submitReport(invoice, prefs);
+    final researchInvoice = await store.saveReport(
+      first,
+      prefs,
+      ReportLayout.standard,
+      '',
+      makeReport,
+      last: last,
+      jobId: research.id,
+    );
+    expect(researchInvoice.revision, 1);
+    expect(researchInvoice.snapshot.combined, 5400);
+    expect(researchInvoice.snapshot.job?.rateCents, 5000);
+    expect(await store.reportIndex(), isEmpty);
+    expect(
+      (await store.reportIndex(jobId: design.id)).single['status'],
+      'submitted',
+    );
+    await store.saveJob(design.name, design.client, 3000, original: design);
+    await store.reopenPeriod(first, last: last, jobId: design.id);
+    final revision = await store.saveReport(
+      first,
+      prefs,
+      ReportLayout.standard,
+      '',
+      makeReport,
+      last: last,
+      jobId: design.id,
+    );
+    expect(revision.revision, 2);
+    expect(revision.snapshot.job?.rateCents, 3000);
+    expect(
+      (await store.archivedReport(invoice.id)).snapshot.job?.rateCents,
+      2750,
+    );
+    expect((await store.archivedReport(researchInvoice.id)).status, 'draft');
+    await Backups(
+      restored,
+    ).restore(await Backups(restored).inspect(await Backups(store).create()));
+    expect((await restored.archivedReport(invoice.id)).bytes, invoice.bytes);
+    expect(await entryJobId(restored.db), research.id);
+    expect(
+      (await restored.preview(
+        first,
+        prefs,
+        last: last,
+        jobId: design.id,
+      )).combined,
+      2700,
+    );
+    final qa = Directory('build/qa')..createSync(recursive: true);
+    File('${qa.path}/invoice.xlsx').writeAsBytesSync(invoice.bytes);
+
+    final overlapDay = daysAfter(last, 2);
+    Future<String> interval(String jobId, int start, int end) =>
+        store.saveWork({
+          'job_id': jobId,
+          'kind': 'manual',
+          'local_day': dayKey(overlapDay),
+          'zone': 'UTC',
+          'start_at': overlapDay
+              .add(Duration(hours: start))
+              .millisecondsSinceEpoch,
+          'end_at': overlapDay.add(Duration(hours: end)).millisecondsSinceEpoch,
+          'category': 'Regular work',
+          'classification': 'interval',
+        });
+    await interval(design.id, 8, 11);
+    final conflicting = await interval(research.id, 10, 12);
+    expect(
+      (await store.preview(
+        overlapDay,
+        prefs,
+        last: overlapDay,
+        jobId: research.id,
+      )).jobConflicts,
+      [conflicting],
+    );
+    await expectLater(
+      store.saveReport(
+        overlapDay,
+        prefs,
+        ReportLayout.standard,
+        '',
+        makeReport,
+        last: overlapDay,
+        jobId: research.id,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      (await store.preview(overlapDay, prefs, last: overlapDay)).combined,
+      4 * 3600,
+    );
+  });
 }

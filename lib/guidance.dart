@@ -42,7 +42,7 @@ const lessons = [
     LessonStep(
       'Home',
       'today_schedule',
-      'Open today’s caregiver schedule. Tap a shift to edit it, or open the full Schedule.',
+      'Open today’s shift schedule. Tap a shift to edit it, or open the full Schedule.',
     ),
     LessonStep(
       'Home',
@@ -127,16 +127,16 @@ const lessons = [
       'On the preview you can save a practice file and try marking the report submitted. In regular records, Email or Share Timesheet opens your device’s sharing options.',
     ),
   ]),
-  Lesson('Build a caregiver schedule', [
+  Lesson('Build a shift schedule', [
     LessonStep(
       'Schedule',
       'roster',
-      'Open Caregivers. Add a name and choose a color so you can recognize their shifts.',
+      'Open People. Add a name and choose a color so you can recognize their shifts.',
     ),
     LessonStep(
       'Schedule',
       'shift',
-      'Choose a date and tap Add shift. Assign a caregiver, or leave it unassigned if you need coverage.',
+      'Choose a date and tap Add shift. Assign it to someone or leave it unassigned if you need coverage.',
     ),
     LessonStep(
       'Schedule',
@@ -146,7 +146,7 @@ const lessons = [
     LessonStep(
       'Schedule',
       'reassign',
-      'Tap a shift to change the caregiver or date. An overlap warning tells you when a caregiver already has a shift.',
+      'Tap a shift to change who is assigned or to choose a new date. The app warns you if their shifts overlap.',
     ),
     LessonStep(
       'Schedule',

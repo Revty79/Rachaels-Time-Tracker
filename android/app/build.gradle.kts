@@ -7,9 +7,24 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val signingFile = rootProject.file("timeclock-signing.properties")
+val signingFile = rootProject.file(
+    providers.gradleProperty("timeclockSigningFile").getOrElse("timeclock-signing.properties")
+)
 val timeclockSigning = Properties().apply {
     if (signingFile.isFile) signingFile.inputStream().use { load(it) }
+}
+val requiredSigningKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+val missingSigningKeys = requiredSigningKeys.filter { timeclockSigning.getProperty(it).isNullOrBlank() }
+
+val checkReleaseSigning by tasks.registering {
+    doLast {
+        check(signingFile.isFile) {
+            "Android release signing is required. Configure android/timeclock-signing.properties or set timeclockSigningFile."
+        }
+        check(missingSigningKeys.isEmpty()) {
+            "Android release signing settings are missing: ${missingSigningKeys.joinToString()}."
+        }
+    }
 }
 
 android {
@@ -27,7 +42,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Keep the installed app identity so existing users can upgrade in place.
         applicationId = "com.rachaelstimeclock.rachaels_timeclock"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -38,7 +53,7 @@ android {
     }
 
     signingConfigs {
-        if (signingFile.isFile) {
+        if (missingSigningKeys.isEmpty()) {
             create("timeclock") {
                 storeFile = file(timeclockSigning.getProperty("storeFile"))
                 storePassword = timeclockSigning.getProperty("storePassword")
@@ -50,13 +65,17 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("timeclock") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("timeclock")
         }
     }
 }
 
 flutter {
     source = "../.."
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(checkReleaseSigning)
 }
 
 // The generated Flutter dependency file can lose source paths on Windows

@@ -8,13 +8,14 @@ import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'calendar.dart';
+import 'jobs.dart';
 import 'store.dart';
 
 typedef RowData = Map<String, Object?>;
 
 const workCategories = [
   'Regular work',
-  'Caregiver supervision',
+  'Team supervision',
   'Scheduling',
   'Documentation',
   'Meetings',
@@ -32,7 +33,7 @@ const classifications = {
 };
 
 const noteReminder =
-    'Leave out client names, medical details and message contents.';
+    'Leave out private names, sensitive details and message contents.';
 const longSessionMs = 16 * 3600 * 1000;
 String? timeIssue(RowData active, Moment now) {
   final elapsed = now.at - (active['start_at'] as int);
@@ -178,6 +179,7 @@ extension WorkRecords on Store {
         'end_zone': now.zone,
         'classification': 'interval',
         'category': workCategories.first,
+        'job_id': await entryJobId(txn),
         'start_note': note,
         'boot_count': now.boot,
         'boot_elapsed': now.uptime,
@@ -287,6 +289,8 @@ extension WorkRecords on Store {
       final now = DateTime.now().millisecondsSinceEpoch;
       final updated = {
         ...?original,
+        if (original == null && !changes.containsKey('job_id'))
+          'job_id': await entryJobId(txn),
         ...changes,
         'id': id,
         'updated_at': now,

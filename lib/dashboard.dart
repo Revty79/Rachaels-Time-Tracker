@@ -403,7 +403,7 @@ class DashboardDetails extends StatelessWidget {
                   if (conflicts.isNotEmpty)
                     ListTile(
                       title: Text(
-                        '${conflicts.length} overlapping caregiver shifts today',
+                        '${conflicts.length} overlapping shifts today',
                       ),
                       onTap: openSchedule,
                     ),
@@ -428,7 +428,7 @@ class DashboardDetails extends StatelessWidget {
             'today_schedule',
             child: Card(
               child: ExpansionTile(
-                title: const Text('Today’s caregiver schedule'),
+                title: const Text('Today’s shift schedule'),
                 subtitle: Text(
                   shifts.isEmpty
                       ? 'No scheduled shifts'

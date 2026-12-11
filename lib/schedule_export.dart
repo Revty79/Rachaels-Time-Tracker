@@ -38,8 +38,8 @@ Uint8List makeScheduleWorkbook(
   for (final sheet in [detail, totals]) {
     sheet.title(
       practice
-          ? 'PRACTICE REPORT - Caregiver schedule'
-          : 'Weekly caregiver schedule',
+          ? 'PRACTICE REPORT - Weekly shift schedule'
+          : 'Weekly shift schedule',
     );
     sheet.row([
       'Week begins',
@@ -52,7 +52,7 @@ Uint8List makeScheduleWorkbook(
     ]);
   }
   detail.heading([
-    'Caregiver',
+    'Assigned to',
     'Shift starts on',
     'Shift ends on',
     'Start time',
@@ -86,7 +86,7 @@ Uint8List makeScheduleWorkbook(
     ], style: index.isOdd ? RowStyle.alternate : RowStyle.plain);
   }
   totals.heading([
-    'Caregiver',
+    'Assigned to',
     for (var i = 0; i < 7; i++) dayLabel(daysAfter(day, i)),
     'Planned hours',
   ]);

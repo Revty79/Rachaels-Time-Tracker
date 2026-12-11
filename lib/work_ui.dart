@@ -8,6 +8,7 @@ import 'dashboard.dart';
 import 'activities.dart';
 import 'activity_ui.dart';
 import 'guidance.dart';
+import 'job_ui.dart';
 import 'main.dart' show PageList;
 import 'mileage.dart';
 import 'mileage_ui.dart';
@@ -283,6 +284,10 @@ class WorkHomeState extends State<WorkHome> {
           Text(
             DateFormat('EEEE, MMMM d').format(local),
             style: theme.textTheme.bodyLarge,
+          ),
+          EntryJobPicker(
+            store: widget.store,
+            clockJobId: active?['job_id'] as String?,
           ),
           Card(
             color: theme.colorScheme.primaryContainer,
@@ -682,6 +687,15 @@ Future<bool> showRecord(BuildContext context, Store store, RowData row) async {
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             Text(recordSummary(context, record)),
+            JobAssignment(
+              store: store,
+              table: 'work',
+              record: record,
+              onSaved: (current) {
+                changed = true;
+                update(() => record = current);
+              },
+            ),
             for (final entry in {
               'start_note': 'Clock-in note',
               'end_note': 'Clock-out note',

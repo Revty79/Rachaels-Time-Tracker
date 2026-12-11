@@ -1,7 +1,7 @@
 name: rachaels_timeclock
-description: Private, offline time and mileage records.
+description: Offline work time, mileage, shift schedules, and Excel reports.
 publish_to: none
-version: 1.0.2+8
+version: 1.2.0+10
 
 environment:
   sdk: ^3.9.0

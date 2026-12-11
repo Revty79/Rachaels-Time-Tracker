@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
+import 'app_info.dart';
 import 'calendar.dart';
 import 'report_data.dart';
 import 'store.dart';
@@ -15,6 +16,7 @@ const backupLimit = 80 * 1024 * 1024;
 const backupTables = [
   'preferences',
   'estimate_history',
+  'jobs',
   'periods',
   'work',
   'mileage',
@@ -84,9 +86,7 @@ class BackupData {
     if (outer is! Map ||
         outer['payload'] is! String ||
         outer['sha256'] is! String) {
-      throw const FormatException(
-        'Choose a backup made by Rachael’s Timeclock.',
-      );
+      throw const FormatException('Choose a $appName backup file.');
     }
     final payload = outer['payload'] as String;
     if (sha256.convert(utf8.encode(payload)).toString() != outer['sha256']) {
@@ -97,7 +97,7 @@ class BackupData {
     final decoded = jsonDecode(payload);
     if (decoded is! Map ||
         decoded['format'] != 'rachaels-timeclock-backup' ||
-        ![6, Store.schemaVersion].contains(decoded['schema'])) {
+        ![6, 7, Store.schemaVersion].contains(decoded['schema'])) {
       throw const FormatException(
         'This backup needs a compatible app version.',
       );
@@ -109,13 +109,18 @@ class BackupData {
     }
     final tables = decoded['tables'];
     final created = decoded['created_at'];
+    final legacy = decoded['schema'] != Store.schemaVersion;
     if (tables is! Map ||
         created is! int ||
-        tables.length != backupTables.length) {
+        tables.length != backupTables.length - (legacy ? 1 : 0)) {
       throw const FormatException('This backup is missing records.');
     }
     final records = <String, List<RowData>>{};
     for (final name in backupTables) {
+      if (legacy && name == 'jobs') {
+        records[name] = [];
+        continue;
+      }
       final raw = tables[name];
       if (raw is! List || raw.any((row) => row is! Map<String, dynamic>)) {
         throw const FormatException(
@@ -126,6 +131,11 @@ class BackupData {
         for (final item in raw)
           Map<String, Object?>.from(item as Map<String, dynamic>),
       ];
+      if (legacy && ['work', 'mileage', 'reports'].contains(name)) {
+        for (final row in records[name]!) {
+          row['job_id'] = null;
+        }
+      }
       if (name == 'report_revisions') {
         for (final row in records[name]!) {
           final workbook = row['workbook'];

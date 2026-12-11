@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'calendar.dart';
+import 'job_ui.dart';
 import 'main.dart' show PageList;
 import 'mileage.dart';
 import 'store.dart';
@@ -195,31 +196,47 @@ class _MileageEditorState extends State<MileageEditor> {
 }
 
 Future<bool> showTrip(BuildContext context, Store store, RowData trip) async {
+  var changed = false;
+  var record = trip;
   final day = DateTime.parse('${trip['local_day']}T00:00:00Z');
   final action = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
-    builder: (context) => PageList(
-      children: [
-        Text(
-          '${miles(trip['units'] as int)} miles',
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        Text(dayLabel(day)),
-        if ((trip['note'] as String).isNotEmpty) Text(trip['note'] as String),
-        FilledButton.tonal(
-          onPressed: () => Navigator.pop(context, 'edit'),
-          child: const Text('Correct mileage'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context, 'remove'),
-          child: const Text('Remove trip'),
-        ),
-      ],
+    builder: (context) => StatefulBuilder(
+      builder: (context, update) => PageList(
+        children: [
+          Text(
+            '${miles(trip['units'] as int)} miles',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          Text(dayLabel(day)),
+          if ((trip['note'] as String).isNotEmpty) Text(trip['note'] as String),
+          JobAssignment(
+            store: store,
+            table: 'mileage',
+            record: record,
+            onSaved: (current) {
+              changed = true;
+              update(() => record = current);
+            },
+          ),
+          FilledButton.tonal(
+            onPressed: () => Navigator.pop(context, 'edit'),
+            child: const Text('Correct mileage'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'remove'),
+            child: const Text('Remove trip'),
+          ),
+        ],
+      ),
     ),
   );
-  if (!context.mounted) return false;
-  if (action == 'edit') return editMileage(context, store, day, original: trip);
+  if (!context.mounted) return changed;
+  if (action == 'edit') {
+    final edited = await editMileage(context, store, day, original: record);
+    return edited || changed;
+  }
   if (action != 'remove' ||
       !await confirm(
         context,
@@ -227,9 +244,9 @@ Future<bool> showTrip(BuildContext context, Store store, RowData trip) async {
         'The trip will leave your totals. Its correction history stays saved.',
         'Remove',
       )) {
-    return false;
+    return changed;
   }
-  await store.removeRecord('mileage', trip);
+  await store.removeRecord('mileage', record);
   if (context.mounted) feedback(context, 'Trip removed.');
   return true;
 }

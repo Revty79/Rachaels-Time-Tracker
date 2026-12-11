@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'calendar.dart';
 import 'files.dart';
 import 'guidance.dart';
+import 'job_ui.dart';
+import 'jobs.dart';
 import 'main.dart' show PageList;
 import 'mileage.dart';
 import 'report_data.dart';
@@ -33,21 +35,25 @@ class ReportPage extends StatefulWidget {
 class _ReportPageState extends State<ReportPage> {
   late PayPeriod period =
       widget.initial ?? widget.settings.payPeriodFor(DateTime.now());
-  late Future<(ReportSnapshot, List<RowData>)> data = load();
+  String? jobId;
+  late Future<(ReportSnapshot, List<RowData>, List<Job>)> data = load();
 
-  Future<(ReportSnapshot, List<RowData>)> load() async => (
+  Future<(ReportSnapshot, List<RowData>, List<Job>)> load() async => (
     await widget.store.preview(
       period.first,
       widget.settings,
       last: period.last,
+      jobId: jobId,
     ),
-    await widget.store.reportIndex(),
+    await widget.store.reportIndex(jobId: jobId),
+    await widget.store.jobs(),
   );
   void refresh() {
     setState(() {
       data = load();
     });
   }
+
   void choose(PayPeriod selected) => setState(() {
     period = selected;
     data = load();
@@ -109,7 +115,9 @@ class _ReportPageState extends State<ReportPage> {
           !snapshot.hasData) {
         return const Center(child: CircularProgressIndicator());
       }
-      final (report, archives) = snapshot.data!;
+      final (report, archives, jobs) = snapshot.data!;
+      final invoice = report.job != null;
+      final document = invoice ? 'invoice' : 'timesheet';
       final first = report.first;
       final history = archives
           .where((row) => reportPeriod(row) == period)
@@ -126,6 +134,17 @@ class _ReportPageState extends State<ReportPage> {
       });
       return PageList(
         children: [
+          if (jobs.isNotEmpty)
+            JobPicker(
+              jobs: jobs,
+              selected: jobId,
+              label: 'Report for',
+              none: 'All work',
+              onChanged: (id) => setState(() {
+                jobId = id;
+                data = load();
+              }),
+            ),
           Text(
             'Pay period begins ${fullDate(first)}\nPay period ends ${fullDate(report.last)}',
           ),
@@ -135,16 +154,20 @@ class _ReportPageState extends State<ReportPage> {
             label: const Text('Change Pay Period Dates'),
           ),
           if (overlapsSubmitted)
-            const Text(
-              'These dates overlap a submitted timesheet. Check Saved reports before sharing.',
+            Text(
+              'These dates overlap a submitted $document. Check Saved reports before sharing.',
             ),
-          if (report.needsReview)
+          if (report.jobConflicts.isNotEmpty)
             const Text(
-              'Open timers or entries need review before a timesheet can be marked as submitted.',
+              'Time assigned to this job overlaps another job. Review the entries before exporting.',
+            )
+          else if (report.needsReview)
+            Text(
+              'Open timers or entries need review before a $document can be marked as submitted.',
             ),
           if (status == 'submitted') ...[
-            const Text(
-              'This pay period has a submitted timesheet. Reopen it to prepare a revision.',
+            Text(
+              'This pay period has a submitted $document. Reopen it to prepare a revision.',
             ),
             OutlinedButton(
               onPressed: () async {
@@ -154,7 +177,11 @@ class _ReportPageState extends State<ReportPage> {
                   'The submitted workbook stays saved. Your next report is a new revision.',
                   'Reopen',
                 )) {
-                  await widget.store.reopenPeriod(first, last: report.last);
+                  await widget.store.reopenPeriod(
+                    first,
+                    last: report.last,
+                    jobId: jobId,
+                  );
                   if (mounted) refresh();
                 }
               },
@@ -165,7 +192,7 @@ class _ReportPageState extends State<ReportPage> {
               'timesheet',
               child: FilledButton.icon(
                 icon: const Icon(Icons.description_outlined),
-                label: const Text('Export Timesheet'),
+                label: Text(invoice ? 'Export Invoice' : 'Export Timesheet'),
                 onPressed: () async {
                   await Navigator.push<void>(
                     context,
@@ -174,6 +201,7 @@ class _ReportPageState extends State<ReportPage> {
                         store: widget.store,
                         settings: widget.settings,
                         period: period,
+                        jobId: jobId,
                       ),
                     ),
                   );
@@ -184,13 +212,13 @@ class _ReportPageState extends State<ReportPage> {
           Text('Saved reports', style: Theme.of(context).textTheme.titleLarge),
           if (history.isEmpty)
             const Text('No reports saved for this pay period.'),
-          for (final row in history) _archiveTile(row),
+          for (final row in history) _archiveTile(row, invoice: invoice),
           if (otherReports.isNotEmpty)
             ExpansionTile(
               title: const Text('Reports from other periods'),
               children: [
                 for (final row in otherReports) ...[
-                  _archiveTile(row),
+                  _archiveTile(row, invoice: invoice),
                   TextButton(
                     onPressed: () => choose(reportPeriod(row)),
                     child: const Text('View this pay period'),
@@ -228,19 +256,20 @@ class _ReportPageState extends State<ReportPage> {
                 ),
               ],
             ),
-          OutlinedButton.icon(
-            onPressed: () => _personal(report),
-            icon: const Icon(Icons.lock_outline),
-            label: const Text('Private correction report'),
-          ),
+          if (!invoice)
+            OutlinedButton.icon(
+              onPressed: () => _personal(report),
+              icon: const Icon(Icons.lock_outline),
+              label: const Text('Private correction report'),
+            ),
         ],
       );
     },
   );
 
-  Widget _archiveTile(RowData row) => ListTile(
+  Widget _archiveTile(RowData row, {required bool invoice}) => ListTile(
     title: Text(
-      '${ReportLayout.values.byName(row['layout'] as String).label} • Revision ${row['revision']}',
+      '${invoice ? 'Invoice and timesheet' : ReportLayout.values.byName(row['layout'] as String).label} • Revision ${row['revision']}',
     ),
     subtitle: Text(
       '${row['start_day']} to ${row['end_day']} • ${row['submitted_at'] == null ? 'Saved' : 'Submitted'}',
@@ -339,6 +368,21 @@ class _ReportPageState extends State<ReportPage> {
 Widget reportTotals(ReportSnapshot report) => Card(
   child: Column(
     children: [
+      if (report.job case final job?) ...[
+        ListTile(
+          title: const Text('Hourly rate (USD)'),
+          trailing: Text(usd(job.rateCents)),
+        ),
+        if (report.jobConflicts.isEmpty)
+          ListTile(
+            title: Text(
+              report.needsReview ? 'Draft amount (USD)' : 'Amount due (USD)',
+            ),
+            trailing: Text(
+              usd(invoiceAmountCents(report.combined, job.rateCents)),
+            ),
+          ),
+      ],
       ListTile(
         title: const Text('Actual working time'),
         trailing: Text(hours(report.total('actual'))),
@@ -374,10 +418,12 @@ class ReportFlow extends StatefulWidget {
     required this.store,
     required this.settings,
     required this.period,
+    this.jobId,
   });
   final Store store;
   final Preferences settings;
   final PayPeriod period;
+  final String? jobId;
   @override
   State<ReportFlow> createState() => _ReportFlowState();
 }
@@ -393,6 +439,7 @@ class _ReportFlowState extends State<ReportFlow> {
     widget.period.first,
     widget.settings,
     last: widget.period.last,
+    jobId: widget.jobId,
   );
 
   Future<void> generate() async {
@@ -408,6 +455,7 @@ class _ReportFlowState extends State<ReportFlow> {
         comments.trim(),
         makeReport,
         last: widget.period.last,
+        jobId: widget.jobId,
       );
       if (!mounted) return;
       feedback(context, 'Excel report saved in Reports.');
@@ -433,7 +481,12 @@ class _ReportFlowState extends State<ReportFlow> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(practiceTitle(widget.store, 'Prepare a timesheet')),
+      title: Text(
+        practiceTitle(
+          widget.store,
+          widget.jobId == null ? 'Prepare a timesheet' : 'Prepare an invoice',
+        ),
+      ),
     ),
     body: FutureBuilder(
       future: preview,
@@ -452,29 +505,36 @@ class _ReportFlowState extends State<ReportFlow> {
             Text(
               'Pay period begins ${fullDate(data.first)}\nPay period ends ${fullDate(data.last)}',
             ),
-            DropdownButtonFormField<ReportLayout>(
-              initialValue: layout,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Report type'),
-              items: [
-                for (final value in [
-                  ReportLayout.standard,
-                  ReportLayout.supporting,
-                  ReportLayout.both,
-                ])
-                  DropdownMenuItem(value: value, child: Text(value.label)),
-              ],
-              onChanged: busy
-                  ? null
-                  : (value) {
-                      if (value != null) setState(() => layout = value);
-                    },
-            ),
+            if (data.job case final job?)
+              Text('Bill to ${job.client}\nJob ${job.name}')
+            else
+              DropdownButtonFormField<ReportLayout>(
+                initialValue: layout,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Report type'),
+                items: [
+                  for (final value in [
+                    ReportLayout.standard,
+                    ReportLayout.supporting,
+                    ReportLayout.both,
+                  ])
+                    DropdownMenuItem(value: value, child: Text(value.label)),
+                ],
+                onChanged: busy
+                    ? null
+                    : (value) {
+                        if (value != null) setState(() => layout = value);
+                      },
+              ),
             if (layout != ReportLayout.standard)
               const Text(
                 'Supporting detail includes your work notes. Check them in the preview before sharing.',
               ),
-            if (data.needsReview)
+            if (data.jobConflicts.isNotEmpty)
+              const Text(
+                'These entries overlap work assigned to another job. Correct their times or job assignments before creating an invoice.',
+              )
+            else if (data.needsReview)
               Text(
                 'This report is a draft until you resolve open entries below.',
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -485,10 +545,12 @@ class _ReportFlowState extends State<ReportFlow> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             FilledButton(
-              onPressed: busy ? null : generate,
+              onPressed: busy || data.jobConflicts.isNotEmpty ? null : generate,
               child: Text(
                 layout == ReportLayout.supporting
                     ? 'Preview Supporting Report'
+                    : data.job != null
+                    ? 'Preview Invoice'
                     : 'Preview Timesheet',
               ),
             ),
@@ -503,7 +565,8 @@ class _ReportFlowState extends State<ReportFlow> {
                 (row) =>
                     row['issue'] != null ||
                     row['classification'] == 'review' ||
-                    ongoing(row),
+                    ongoing(row) ||
+                    data.jobConflicts.contains(row['id']),
               ))
                 ListTile(
                   title: Text(workLabel(row)),
@@ -548,12 +611,13 @@ class _ReportPreviewState extends State<ReportPreview> {
   bool busy = false;
 
   Future<void> submit() async {
+    final document = widget.snapshot.job == null ? 'timesheet' : 'invoice';
     if (!await confirm(
       context,
-      'Mark this timesheet as submitted?',
+      'Mark this $document as submitted?',
       widget.store.practice
           ? 'This is a practice confirmation.'
-          : 'Confirm only after you send it to your employer. This saves the submitted version.',
+          : 'Confirm after sending the $document. This saves the submitted version.',
       'Mark submitted',
     )) {
       return;
@@ -564,7 +628,12 @@ class _ReportPreviewState extends State<ReportPreview> {
       await widget.store.submitReport(widget.archived, widget.settings);
       if (mounted) {
         setState(() => marked = true);
-        feedback(context, 'Timesheet marked as submitted.');
+        feedback(
+          context,
+          widget.snapshot.job == null
+              ? 'Timesheet marked as submitted.'
+              : 'Invoice marked as submitted.',
+        );
       }
     } catch (error) {
       if (mounted) feedback(context, errorText(error));
@@ -576,6 +645,8 @@ class _ReportPreviewState extends State<ReportPreview> {
   @override
   Widget build(BuildContext context) {
     final report = widget.snapshot;
+    final invoice = report.job;
+    final document = invoice == null ? 'timesheet' : 'invoice and timesheet';
     final archive = widget.archived;
     final timeDetails = report.timeDetails();
     final canSendTimesheet =
@@ -586,10 +657,10 @@ class _ReportPreviewState extends State<ReportPreview> {
       filename: archive.filename,
       bytes: archive.bytes,
       emailSubject: canSendTimesheet
-          ? 'Timesheet for ${report.employee}, $dates'
+          ? '${invoice == null ? 'Timesheet' : 'Invoice for ${invoice.name}'} from ${report.employee}, $dates'
           : null,
       emailMessage: canSendTimesheet
-          ? 'Hello,\n\nAttached is my timesheet for $dates.\n\nThank you,\n${report.employee}'
+          ? 'Hello,\n\nAttached is my $document for $dates.\n\nThank you,\n${report.employee}'
           : null,
     );
     return Scaffold(
@@ -599,14 +670,16 @@ class _ReportPreviewState extends State<ReportPreview> {
             widget.store,
             archive.layout == ReportLayout.supporting
                 ? 'Report preview'
-                : 'Preview Timesheet',
+                : invoice == null
+                ? 'Preview Timesheet'
+                : 'Preview Invoice',
           ),
         ),
       ),
       body: PageList(
         children: [
           Text(
-            archive.layout.label,
+            invoice == null ? archive.layout.label : 'Invoice and timesheet',
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           Text(
@@ -614,6 +687,8 @@ class _ReportPreviewState extends State<ReportPreview> {
             'Pay period begins ${fullDate(report.first)}\n'
             'Pay period ends ${fullDate(report.last)}',
           ),
+          if (invoice != null)
+            Text('Bill to ${invoice.client}\nJob ${invoice.name}'),
           if (report.needsReview)
             const Text(
               'Draft • Resolve the open entries and generate a fresh report before submitting.',
@@ -670,9 +745,7 @@ class _ReportPreviewState extends State<ReportPreview> {
               archive.status != 'submitted' &&
               !report.needsReview &&
               archive.layout != ReportLayout.supporting) ...[
-            const Text(
-              'After sending the timesheet, you can mark it as submitted.',
-            ),
+            Text('After sending the $document, you can mark it as submitted.'),
             OutlinedButton(
               onPressed: busy ? null : submit,
               child: const Text('Mark as Submitted'),
