@@ -440,6 +440,9 @@ Future<void> changeRecord(
 }
 
 bool ongoing(RowData row) => row['start_at'] != null && row['end_at'] == null;
+bool needsTimeReview(RowData row) =>
+    row['issue'] != null || row['classification'] == 'review';
+
 bool appliesToDay(RowData row, DateTime day, int now) {
   final from = row['start_at'] as int?;
   if (from == null) return row['local_day'] == dayKey(day);
@@ -480,12 +483,13 @@ List<DayTotals> calculate(
   final intervals = <RowData>[];
   for (final row in rows) {
     if (row['deleted'] == 1) continue;
-    if (row['start_at'] != null && row['issue'] == null) intervals.add(row);
+    final needsReview = needsTimeReview(row);
+    if (row['start_at'] != null && !needsReview) intervals.add(row);
     for (var index = 0; index < days; index++) {
       final date = daysAfter(start, index);
       if (!appliesToDay(row, date, now)) continue;
       if (ongoing(row)) active[index]++;
-      if (row['issue'] != null || row['classification'] == 'review') {
+      if (needsReview) {
         review[index]++;
       } else if (row['start_at'] == null) {
         final total = row['seconds'] as int;

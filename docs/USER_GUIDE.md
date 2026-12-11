@@ -9,6 +9,7 @@ Try **Learn with practice records**, or open **Help and learning** from Settings
 ## Record and review work
 
 - Tap **Clock In** when you begin and **Clock Out** when you finish. Closing the app leaves the timer running. After clocking out, add a summary if you want or skip it.
+- **Today’s total** updates as you work and shows the time credited to the current date. If you stay clocked in past midnight, the current session timer continues and the daily total starts fresh. If Home prompts you to review an entry, open it and correct the time or confirm how much to count.
 - Tap **Batch texts**, choose received or sent, and enter how many work texts you handled. Enter 1 for a single text. Choose how much was already counted and use **Undo** if the batch was entered by mistake.
 - Use **Phone Call**, **Email**, or **Other Work** to record those activities.
 - Use **Add forgotten work** to enter an interval or a duration. If you enter only a duration, specify whether any of it was already counted. Choose **Needs review** if you are unsure.

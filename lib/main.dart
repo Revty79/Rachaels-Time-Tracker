@@ -10,7 +10,7 @@ import 'store.dart';
 import 'work.dart';
 import 'work_ui.dart';
 
-const version = '1.0.2';
+const version = '1.0.3';
 const destinations = ['Home', 'Schedule', 'History', 'Reports', 'Settings'];
 const weekdayNames = [
   'Monday',
@@ -493,7 +493,7 @@ Future<void> showHelp(
       Text('$screen help', style: Theme.of(context).textTheme.titleLarge),
       Text(switch (screen) {
         'Home' =>
-          'Tap Clock In when you start and Clock Out when you finish. Your clock keeps running if you close the app. Add forgotten work here or review a note in History.',
+          'Tap Clock In when you start and Clock Out when you finish. Today’s total updates while you work. Your clock keeps running if you close the app. Open History to check another day.',
         'History' =>
           'Choose a date and tap an entry to edit its notes or correct the time. Work with start and end times that overlap is counted once.',
         'Reports' =>

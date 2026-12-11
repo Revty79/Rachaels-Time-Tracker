@@ -207,9 +207,7 @@ class DashboardDetails extends StatelessWidget {
       };
       String? included(List<RowData> records) {
         final covered = records.fold<int>(0, (sum, row) {
-          if (ongoing(row) ||
-              row['issue'] != null ||
-              row['classification'] == 'review') {
+          if (ongoing(row) || needsTimeReview(row)) {
             return sum;
           }
           return sum +
@@ -233,8 +231,7 @@ class DashboardDetails extends StatelessWidget {
       final questionable = work
           .where(
             (row) =>
-                row['issue'] != null ||
-                row['classification'] == 'review' ||
+                needsTimeReview(row) ||
                 (ongoing(row) &&
                     (now - (row['start_at'] as int) >= longSessionMs ||
                         row['local_day'] != dayKey(day))),
@@ -539,12 +536,14 @@ class DashboardRecords extends StatefulWidget {
     required this.day,
     required this.records,
     required this.mileage,
+    this.reviewOnly = false,
   });
   final Store store;
   final String title;
   final DateTime day;
   final List<RowData> records;
   final bool mileage;
+  final bool reviewOnly;
   @override
   State<DashboardRecords> createState() => _DashboardRecordsState();
 }
@@ -567,7 +566,8 @@ class _DashboardRecordsState extends State<DashboardRecords> {
         for (final row in records)
           if (row['id'] != latest['id'])
             row
-          else if (latest['deleted'] == 0)
+          else if (latest['deleted'] == 0 &&
+              (!widget.reviewOnly || needsTimeReview(latest)))
             latest,
       ],
     );

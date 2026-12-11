@@ -175,11 +175,13 @@ class WorkHome extends StatefulWidget {
     required this.settings,
     required this.openReports,
     required this.openSchedule,
+    this.now = DateTime.now,
   });
   final Store store;
   final Preferences settings;
   final VoidCallback openReports;
   final VoidCallback openSchedule;
+  final DateTime Function() now;
 
   @override
   State<WorkHome> createState() => WorkHomeState();
@@ -187,12 +189,13 @@ class WorkHome extends StatefulWidget {
 
 class WorkHomeState extends State<WorkHome> {
   late Future<List<RowData>> records = widget.store.workRecords();
-  DateTime loadedDay = civil(DateTime.now());
+  late DateTime loadedDay = civil(widget.now());
   late Future<DashboardData> dashboard = DashboardData.load(
     widget.store,
     loadedDay,
   );
   late final Timer tick;
+  late final AppLifecycleListener lifecycle;
   RowData? lastClockOut;
   String summary = '';
   bool busy = false;
@@ -200,8 +203,9 @@ class WorkHomeState extends State<WorkHome> {
   @override
   void initState() {
     super.initState();
+    lifecycle = AppLifecycleListener(onResume: refresh);
     tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      final day = civil(DateTime.now());
+      final day = civil(widget.now());
       if (day != loadedDay) {
         refresh();
       } else {
@@ -213,13 +217,14 @@ class WorkHomeState extends State<WorkHome> {
   @override
   void dispose() {
     tick.cancel();
+    lifecycle.dispose();
     super.dispose();
   }
 
   void refresh() {
     if (!mounted) return;
     setState(() {
-      loadedDay = civil(DateTime.now());
+      loadedDay = civil(widget.now());
       records = widget.store.workRecords();
       dashboard = DashboardData.load(widget.store, loadedDay);
     });
@@ -241,9 +246,11 @@ class WorkHomeState extends State<WorkHome> {
         refresh();
         feedback(
           context,
-          active
-              ? 'Clocked out. Your session is saved.'
-              : 'Clocked in. Your time is being recorded.',
+          !active
+              ? 'Clocked in. Your time is being recorded.'
+              : lastClockOut!['issue'] != null
+              ? 'Clocked out. Review this session before it can count.'
+              : 'Clocked out. Your session is saved.',
         );
       }
     } catch (error) {
@@ -251,6 +258,27 @@ class WorkHomeState extends State<WorkHome> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> _reviewTime(DateTime day, List<RowData> rows, int now) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DashboardRecords(
+          store: widget.store,
+          title: 'Time entries to review',
+          day: day,
+          records: rows
+              .where(
+                (row) => needsTimeReview(row) && appliesToDay(row, day, now),
+              )
+              .toList(),
+          mileage: false,
+          reviewOnly: true,
+        ),
+      ),
+    );
+    refresh();
   }
 
   @override
@@ -264,7 +292,8 @@ class WorkHomeState extends State<WorkHome> {
         return const Center(child: CircularProgressIndicator());
       }
       final rows = snapshot.data!;
-      final local = DateTime.now();
+      final local = widget.now();
+      final day = civil(local);
       final now = local.millisecondsSinceEpoch;
       final active = rows
           .where((row) => row['kind'] == 'clock' && ongoing(row))
@@ -272,7 +301,7 @@ class WorkHomeState extends State<WorkHome> {
       final elapsed = active == null
           ? 0
           : ((now - (active['start_at'] as int)) ~/ 1000).clamp(0, 864000000);
-      final daily = calculate(rows, civil(local), 1, now).single;
+      final daily = calculate(rows, day, 1, now).single;
       final theme = Theme.of(context);
       return PageList(
         children: [
@@ -291,25 +320,43 @@ class WorkHomeState extends State<WorkHome> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Text('Today’s total', style: theme.textTheme.titleMedium),
                   Text(
-                    active == null ? 'Clocked out' : 'Clocked in',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  Text(
-                    'Today: ${hours(daily.actual)} actual • ${hours(daily.estimated)} additional estimated',
-                  ),
-                  Text(
-                    active == null ? hours(daily.combined) : liveLabel(elapsed),
+                    liveLabel(daily.combined),
                     style: theme.textTheme.displaySmall,
                   ),
+                  if (daily.estimated > 0)
+                    Text(
+                      '${liveLabel(daily.actual)} recorded • ${liveLabel(daily.estimated)} estimated',
+                    ),
+                  const SizedBox(height: 8),
                   Text(
-                    active == null
-                        ? 'Today’s working time'
-                        : 'Current session • Today ${hours(daily.combined)}',
+                    active != null
+                        ? 'Clocked in • Current session ${liveLabel(elapsed)}'
+                        : daily.active > 0
+                        ? 'Work timer running'
+                        : 'Clocked out',
+                    style: theme.textTheme.titleMedium,
                   ),
+                  if (active != null &&
+                      (active['local_day'] as String).compareTo(dayKey(day)) <
+                          0)
+                    Text(
+                      'This session started ${dayLabel(DateTime.parse(active['local_day'] as String))}. Today’s total starts at midnight.',
+                    ),
                   if (active != null && elapsed >= longSessionMs ~/ 1000)
                     const Text(
                       'This session has been open for a long time. Clock out when you finish and check the times in History.',
+                    ),
+                  if (daily.review > 0)
+                    TextButton.icon(
+                      onPressed: () => _reviewTime(day, rows, now),
+                      icon: const Icon(Icons.info_outline),
+                      label: Text(
+                        daily.review == 1
+                            ? 'Review 1 entry excluded from today’s total'
+                            : 'Review ${daily.review} entries excluded from today’s total',
+                      ),
                     ),
                   const SizedBox(height: 16),
                   GuidedTarget(
@@ -388,7 +435,7 @@ class WorkHomeState extends State<WorkHome> {
           ],
           QuickActivities(
             store: widget.store,
-            day: civil(local),
+            day: day,
             refresh: () {
               if (mounted) refresh();
             },
@@ -396,7 +443,7 @@ class WorkHomeState extends State<WorkHome> {
               'mileage',
               child: OutlinedButton.icon(
                 onPressed: () async {
-                  await editMileage(context, widget.store, civil(local));
+                  await editMileage(context, widget.store, day);
                   refresh();
                 },
                 icon: const Icon(Icons.directions_car_outlined),
@@ -408,8 +455,7 @@ class WorkHomeState extends State<WorkHome> {
             'forgotten',
             child: FilledButton.tonalIcon(
               onPressed: () async {
-                if (await editWork(context, widget.store, civil(local)) &&
-                    mounted) {
+                if (await editWork(context, widget.store, day) && mounted) {
                   refresh();
                 }
               },
@@ -420,7 +466,7 @@ class WorkHomeState extends State<WorkHome> {
           DashboardDetails(
             store: widget.store,
             settings: widget.settings,
-            day: civil(local),
+            day: day,
             work: rows,
             now: now,
             source: dashboard,
