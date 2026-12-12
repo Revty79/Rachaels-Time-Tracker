@@ -2,6 +2,8 @@
 
 An offline Flutter app for recording personal work time and business mileage, planning caregiver shifts, and exporting Excel timesheets and weekly schedules.
 
+The local `release/` folder holds the built packages. GitHub Release attachments are uploaded separately. Use these packages to update an existing installation of Rachael’s Timeclock.
+
 ## Install the Android acceptance build
 
 Open the signed APK in the `release/` folder on an Android device running Android 7.0 or later. Allow installation from the app you used to open the file if Android asks. Open **Rachael’s Timeclock** and follow setup. Keep a backup before uninstalling the app or replacing a build with one signed by a different key.
@@ -9,12 +11,12 @@ Open the signed APK in the `release/` folder on an Android device running Androi
 For a USB-connected test device, install with:
 
 ```powershell
-adb install -r release/Rachaels_Timeclock_1.0.2_Android.apk
+adb install -r release/Rachaels_Timeclock_1.0.5_Android.apk
 ```
 
 ## Open the portable Windows build
 
-Extract all of `release/Rachaels_Timeclock_1.0.2_Windows_x64.zip`, then double-click `RachaelsTimeclock.exe` in the extracted folder. Keep its DLLs and `data` folder beside it. Windows stores actual and Practice Mode records in separate SQLite files under `%LOCALAPPDATA%\RachaelsTimeclock`. Use **Settings → Backup and restore** to move records to another computer.
+Extract all of `release/Rachaels_Timeclock_1.0.5_Windows_x64.zip`, then double-click `RachaelsTimeclock.exe` in the extracted folder. Keep its DLLs and `data` folder beside it. Windows stores actual and Practice Mode records in separate SQLite files under `%LOCALAPPDATA%\RachaelsTimeclock`. Use **Settings → Backup and restore** to move records to another computer.
 
 ## Build from source
 

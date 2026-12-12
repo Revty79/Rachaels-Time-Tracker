@@ -265,7 +265,13 @@ extension WorkRecords on Store {
     final end = changes['end_at'] as int?;
     final seconds = changes['seconds'] as int?;
     final kind = changes['kind'] as String;
-    final activeTimer = kind == 'task' && start != null && end == null;
+    final editingOpenClock =
+        kind == 'clock' &&
+        original != null &&
+        original['kind'] == 'clock' &&
+        ongoing(original);
+    final activeTimer =
+        start != null && end == null && (kind == 'task' || editingOpenClock);
     if (!activeTimer &&
         ((start == null) != (end == null) ||
             (start != null && end! < start) ||
@@ -291,6 +297,12 @@ extension WorkRecords on Store {
         'id': id,
         'updated_at': now,
         if (original == null) 'created_at': now,
+        if (activeTimer &&
+            original != null &&
+            start != original['start_at']) ...{
+          'boot_count': null,
+          'boot_elapsed': null,
+        },
         if (start != null && end != null) 'seconds': (end - start) ~/ 1000,
       };
       if (original == null) {
@@ -440,6 +452,9 @@ Future<void> changeRecord(
 }
 
 bool ongoing(RowData row) => row['start_at'] != null && row['end_at'] == null;
+bool needsTimeReview(RowData row) =>
+    row['issue'] != null || row['classification'] == 'review';
+
 bool appliesToDay(RowData row, DateTime day, int now) {
   final from = row['start_at'] as int?;
   if (from == null) return row['local_day'] == dayKey(day);
@@ -480,12 +495,13 @@ List<DayTotals> calculate(
   final intervals = <RowData>[];
   for (final row in rows) {
     if (row['deleted'] == 1) continue;
-    if (row['start_at'] != null && row['issue'] == null) intervals.add(row);
+    final needsReview = needsTimeReview(row);
+    if (row['start_at'] != null && !needsReview) intervals.add(row);
     for (var index = 0; index < days; index++) {
       final date = daysAfter(start, index);
       if (!appliesToDay(row, date, now)) continue;
       if (ongoing(row)) active[index]++;
-      if (row['issue'] != null || row['classification'] == 'review') {
+      if (needsReview) {
         review[index]++;
       } else if (row['start_at'] == null) {
         final total = row['seconds'] as int;
