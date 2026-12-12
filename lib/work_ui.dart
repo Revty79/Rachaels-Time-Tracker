@@ -301,6 +301,12 @@ class WorkHomeState extends State<WorkHome> {
       final elapsed = active == null
           ? 0
           : ((now - (active['start_at'] as int)) ~/ 1000).clamp(0, 864000000);
+      final started = active == null
+          ? null
+          : localAt(active['start_at'] as int, active['zone'] as String);
+      final checkOpenSession =
+          started != null &&
+          (civil(started).isBefore(day) || elapsed >= longSessionMs ~/ 1000);
       final daily = calculate(rows, day, 1, now).single;
       final theme = Theme.of(context);
       return PageList(
@@ -320,45 +326,27 @@ class WorkHomeState extends State<WorkHome> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Today’s total', style: theme.textTheme.titleMedium),
-                  Text(
-                    liveLabel(daily.combined),
-                    style: theme.textTheme.displaySmall,
-                  ),
-                  if (daily.estimated > 0)
-                    Text(
-                      '${liveLabel(daily.actual)} recorded • ${liveLabel(daily.estimated)} estimated',
-                    ),
-                  const SizedBox(height: 8),
+                  Text('Timeclock', style: theme.textTheme.titleLarge),
                   Text(
                     active != null
                         ? 'Clocked in • Current session ${liveLabel(elapsed)}'
-                        : daily.active > 0
-                        ? 'Work timer running'
                         : 'Clocked out',
-                    style: theme.textTheme.titleMedium,
                   ),
-                  if (active != null &&
-                      (active['local_day'] as String).compareTo(dayKey(day)) <
-                          0)
+                  if (started != null)
                     Text(
-                      'This session started ${dayLabel(DateTime.parse(active['local_day'] as String))}. Today’s total starts at midnight.',
+                      'Started ${dayLabel(started)}, ${TimeOfDay.fromDateTime(started).format(context)}',
                     ),
-                  if (active != null && elapsed >= longSessionMs ~/ 1000)
-                    const Text(
-                      'This session has been open for a long time. Clock out when you finish and check the times in History.',
-                    ),
-                  if (daily.review > 0)
-                    TextButton.icon(
-                      onPressed: () => _reviewTime(day, rows, now),
-                      icon: const Icon(Icons.info_outline),
-                      label: Text(
-                        daily.review == 1
-                            ? 'Review 1 entry excluded from today’s total'
-                            : 'Review ${daily.review} entries excluded from today’s total',
+                  if (checkOpenSession)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Session still open. If you already finished, enter the time you stopped.',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
                       ),
                     ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 8),
                   GuidedTarget(
                     'clock',
                     child: FilledButton.icon(
@@ -370,15 +358,69 @@ class WorkHomeState extends State<WorkHome> {
                     ),
                   ),
                   if (active != null)
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        TextButton.icon(
+                          onPressed: () async {
+                            final startDay = DateTime.parse(
+                              '${active['local_day']}T00:00:00Z',
+                            );
+                            if (await editWork(
+                              context,
+                              widget.store,
+                              startDay,
+                              original: active,
+                            )) {
+                              refresh();
+                            }
+                          },
+                          icon: const Icon(Icons.schedule),
+                          label: const Text('Edit open session'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            if (await editNotes(
+                              context,
+                              widget.store,
+                              active,
+                            )) {
+                              refresh();
+                            }
+                          },
+                          icon: const Icon(Icons.edit_note),
+                          label: const Text('Add a clock-in note'),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Today’s hours', style: theme.textTheme.titleLarge),
+                  Text(
+                    liveLabel(daily.combined),
+                    style: theme.textTheme.displaySmall,
+                  ),
+                  if (daily.estimated > 0)
+                    Text(
+                      '${liveLabel(daily.actual)} recorded • ${liveLabel(daily.estimated)} estimated',
+                    ),
+                  if (daily.review > 0)
                     TextButton.icon(
-                      onPressed: () async {
-                        if (await editNotes(context, widget.store, active) &&
-                            mounted) {
-                          refresh();
-                        }
-                      },
-                      icon: const Icon(Icons.edit_note),
-                      label: const Text('Add a clock-in note'),
+                      onPressed: () => _reviewTime(day, rows, now),
+                      icon: const Icon(Icons.info_outline),
+                      label: Text(
+                        daily.review == 1
+                            ? 'Review 1 entry excluded from today’s total'
+                            : 'Review ${daily.review} entries excluded from today’s total',
+                      ),
                     ),
                 ],
               ),
@@ -781,30 +823,29 @@ Future<bool> showRecord(BuildContext context, Store store, RowData row) async {
                   record['kind'] == 'clock' ? 'Clock Out' : 'Stop task timer',
                 ),
               ),
-            if (!ongoing(record)) ...[
-              FilledButton.tonal(
-                onPressed: () async {
-                  final day = DateTime.parse(
-                    '${record['local_day']}T00:00:00Z',
-                  );
-                  final kind = record['kind'] as String;
-                  final pending = communication(kind)
-                      ? editCommunication(
-                          context,
-                          store,
-                          day,
-                          kind,
-                          original: record,
-                        )
-                      : editWork(context, store, day, original: record);
-                  final changedEntry = await pending;
-                  if (changedEntry && context.mounted) {
-                    changed = true;
-                    Navigator.pop(context);
-                  }
-                },
-                child: const Text('Correct this entry'),
+            FilledButton.tonal(
+              onPressed: () async {
+                final day = DateTime.parse('${record['local_day']}T00:00:00Z');
+                final kind = record['kind'] as String;
+                final pending = communication(kind)
+                    ? editCommunication(
+                        context,
+                        store,
+                        day,
+                        kind,
+                        original: record,
+                      )
+                    : editWork(context, store, day, original: record);
+                if (await pending && context.mounted) {
+                  changed = true;
+                  Navigator.pop(context);
+                }
+              },
+              child: Text(
+                ongoing(record) ? 'Edit session times' : 'Correct this entry',
               ),
+            ),
+            if (!ongoing(record))
               TextButton(
                 onPressed: () async {
                   if (!await confirm(
@@ -828,7 +869,6 @@ Future<bool> showRecord(BuildContext context, Store store, RowData row) async {
                 },
                 child: const Text('Remove entry'),
               ),
-            ],
             FutureBuilder(
               future: store.correctionHistory(record['id'] as String),
               builder: (context, result) =>
@@ -1002,13 +1042,15 @@ class WorkEditor extends StatefulWidget {
 
 class _WorkEditorState extends State<WorkEditor> {
   late final String kind = widget.original?['kind'] as String? ?? widget.kind;
+  late final bool editingOpen =
+      widget.original != null && ongoing(widget.original!);
   late final String zone =
       widget.original?['zone'] as String? ?? widget.now.zone;
   late final String endZone = widget.original?['end_zone'] as String? ?? zone;
   late DateTime day = widget.day;
   late DateTime endDay = switch (widget.original?['end_at']) {
     final int end => civil(localAt(end, endZone)),
-    _ => day,
+    _ => editingOpen ? civil(localAt(widget.now.at, endZone)) : day,
   };
   late int? from = widget.original?['start_at'] as int?;
   late int? to = widget.original?['end_at'] as int?;
@@ -1077,7 +1119,7 @@ class _WorkEditorState extends State<WorkEditor> {
       if (start) {
         from = chosen;
         day = civil(date);
-        if (to == null) endDay = day;
+        if (!editingOpen && to == null) endDay = day;
       } else {
         to = chosen;
         endDay = civil(date);
@@ -1094,10 +1136,16 @@ class _WorkEditorState extends State<WorkEditor> {
       if (note.length > 1200) {
         throw const FormatException('Keep the note under 1,200 characters.');
       }
-      if (interval && (from == null || to == null)) {
+      if (interval && (from == null || (to == null && !editingOpen))) {
         throw const FormatException('Choose both a start and an end.');
       }
-      if (interval && to! > DateTime.now().millisecondsSinceEpoch + 60000) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (editingOpen && from! > now) {
+        throw const FormatException(
+          'Choose a start time that has already passed.',
+        );
+      }
+      if (interval && to != null && to! > now + (editingOpen ? 0 : 60000)) {
         throw const FormatException(
           'Choose an end time that has already passed.',
         );
@@ -1106,15 +1154,16 @@ class _WorkEditorState extends State<WorkEditor> {
       final additional = !interval && classification == 'partial'
           ? parseMinutes(extra)
           : null;
+      final end = interval ? to : null;
       await widget.store.saveWork({
         'kind': kind,
         'local_day': dayKey(day),
         'zone': zone,
         'end_zone': endZone,
         'start_at': interval ? from : null,
-        'end_at': interval ? to : null,
+        'end_at': end,
         'start_offset': interval ? offsetAt(from!, zone) : null,
-        'end_offset': interval ? offsetAt(to!, endZone) : null,
+        'end_offset': end == null ? null : offsetAt(end, endZone),
         'seconds': total,
         'classification': interval ? 'interval' : classification,
         'extra_seconds': additional,
@@ -1124,7 +1173,14 @@ class _WorkEditorState extends State<WorkEditor> {
       }, original: widget.original);
       if (mounted) {
         Navigator.pop(context, true);
-        feedback(context, 'Work entry saved.');
+        feedback(
+          context,
+          !editingOpen
+              ? 'Work entry saved.'
+              : end == null
+              ? 'Session saved. The timer is still running.'
+              : 'Session ended at the time you entered.',
+        );
       }
     } catch (exception) {
       if (mounted) setState(() => error = errorText(exception));
@@ -1139,16 +1195,22 @@ class _WorkEditorState extends State<WorkEditor> {
       title: Text(
         practiceTitle(
           widget.store,
-          widget.original == null ? 'Add forgotten work' : 'Correct work entry',
+          widget.original == null
+              ? 'Add forgotten work'
+              : editingOpen
+              ? 'Edit open session'
+              : 'Correct work entry',
         ),
       ),
     ),
     body: PageList(
       children: [
-        const Text(
-          'Add the date and time you worked. A start and end let the app count any overlap only once.',
+        Text(
+          editingOpen
+              ? 'Enter the time you stopped, or leave the end blank to keep the timer running. You can also correct the start time.'
+              : 'Add the date and time you worked. A start and end let the app count any overlap only once.',
         ),
-        if (kind != 'clock')
+        if (kind != 'clock' && !editingOpen)
           SegmentedButton<bool>(
             segments: const [
               ButtonSegment(value: false, label: Text('Duration')),
@@ -1166,6 +1228,14 @@ class _WorkEditorState extends State<WorkEditor> {
               label: Text(
                 '${entry.key ? 'Start' : 'End'}${entry.value == null ? ' date and time' : ' • ${dayLabel(localAt(entry.value!, entry.key ? zone : endZone))}, ${TimeOfDay.fromDateTime(localAt(entry.value!, entry.key ? zone : endZone)).format(context)}'}',
               ),
+            ),
+          if (editingOpen && to != null)
+            TextButton(
+              onPressed: () => setState(() {
+                to = null;
+                error = null;
+              }),
+              child: const Text('Leave session open'),
             ),
           if (widget.original != null)
             Text('Time zone ${zone == endZone ? zone : '$zone to $endZone'}'),
@@ -1272,7 +1342,7 @@ class _WorkEditorState extends State<WorkEditor> {
           ),
         FilledButton(
           onPressed: busy ? null : save,
-          child: const Text('Save work'),
+          child: Text(editingOpen ? 'Save session' : 'Save work'),
         ),
       ],
     ),

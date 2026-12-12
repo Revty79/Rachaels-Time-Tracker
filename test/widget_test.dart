@@ -102,6 +102,7 @@ void main() {
     expect(find.text('Sent Text'), findsNothing);
     final batch = find.text('Batch texts');
     await tester.ensureVisible(batch);
+    await tester.pump();
     await tester.tap(batch);
     await settle();
     expect(find.text('Record texts'), findsOneWidget);
@@ -212,7 +213,13 @@ void main() {
       expect(await tester.runAsync(real.activeClock), isNull);
       await tap(find.text('Next'));
       await tap(find.text('Clock Out'));
-      expect(find.text('Work summary (optional)'), findsOneWidget);
+      final summary = find.text('Work summary (optional)');
+      await tester.scrollUntilVisible(
+        summary,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(summary, findsOneWidget);
       await tap(find.widgetWithText(TextButton, 'Exit'));
       expect(find.text('Practice Mode'), findsNothing);
       expect(await tester.runAsync(real.workRecords), isEmpty);

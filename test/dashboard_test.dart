@@ -20,7 +20,7 @@ void main() {
     tester,
   ) async {
     final folder = Directory.systemTemp.createTempSync();
-    final day = DateTime.utc(2026, 12, 9);
+    final day = daysAfter(civil(DateTime.now()), -2);
     final nextDay = daysAfter(day, 1);
     var now = day.add(const Duration(hours: 23, minutes: 59, seconds: 50));
     Moment moment(DateTime time) =>
@@ -43,6 +43,10 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+          child: child!,
+        ),
         home: Scaffold(
           body: WorkHome(
             store: store,
@@ -66,7 +70,15 @@ void main() {
     }
 
     await load();
-    expect(find.text('Today’s total'), findsOneWidget);
+    final dailyCard = find.ancestor(
+      of: find.text('Today’s hours'),
+      matching: find.byType(Card),
+    );
+    expect(dailyCard, findsOneWidget);
+    expect(
+      find.descendant(of: dailyCard, matching: find.text('Clock Out')),
+      findsNothing,
+    );
     expect(find.text('00:15:20'), findsOneWidget);
     now = now.add(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
@@ -77,12 +89,52 @@ void main() {
     await load();
     expect(find.text('00:00:12'), findsOneWidget);
     expect(find.text('Clocked in • Current session 00:00:42'), findsOneWidget);
+    expect(find.textContaining('Session still open.'), findsOneWidget);
+
+    now = nextDay.add(const Duration(minutes: 14));
+    await tester.tap(find.text('Edit open session'));
+    await load();
+    expect(find.byType(WorkEditor), findsOneWidget);
+    await tester.tap(find.text('End date and time'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Switch to input'));
+    await tester.pumpAndSettle();
+    final dateDialog = find.byType(DatePickerDialog);
+    final dateField = find.descendant(
+      of: dateDialog,
+      matching: find.byType(TextFormField),
+    );
+    final localizations = MaterialLocalizations.of(tester.element(dateDialog));
+    await tester.enterText(dateField, localizations.formatCompactDate(nextDay));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(localizations.inputTimeModeButtonLabel));
+    await tester.pumpAndSettle();
+    final timeFields = find.descendant(
+      of: find.byType(TimePickerDialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(timeFields.at(0), '00');
+    await tester.enterText(timeFields.at(1), '10');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    final save = find.text('Save session');
+    await tester.scrollUntilVisible(
+      save,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(save);
+    await load();
+    expect(find.text('Clocked out'), findsOneWidget);
+    expect(find.text('00:10:00'), findsOneWidget);
+    expect(find.textContaining('Session still open.'), findsNothing);
+    expect(await tester.runAsync(store.activeClock), isNull);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.runAsync(() async {
-      await store.clockOut(moment(nextDay.add(const Duration(minutes: 10))));
       await store.saveWork({
         'kind': 'clock',
         'local_day': dayKey(nextDay),

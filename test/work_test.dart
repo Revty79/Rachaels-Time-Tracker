@@ -13,6 +13,44 @@ void main() {
   sqfliteFfiInit();
 
   test(
+    'correcting an open clock start keeps it running and saves the correction',
+    () async {
+      final folder = await Directory.systemTemp.createTemp();
+      final store = await Store.open(
+        practice: false,
+        directory: folder.path,
+        factory: databaseFactoryFfi,
+      );
+      addTearDown(() async {
+        await store.db.close();
+        await folder.delete(recursive: true);
+      });
+      final start = instant('2026-12-09T18:00:00Z');
+      await store.clockIn(Moment(start, zone, boot: 1, uptime: 1000000));
+      final original = (await store.activeClock())!;
+      final correctedStart = start - 600000;
+      final id = await store.saveWork({
+        ...original,
+        'start_at': correctedStart,
+      }, original: original);
+      final active = (await store.activeClock())!;
+      expect(active['id'], id);
+      expect(active['start_at'], correctedStart);
+      expect(active['boot_count'], isNull);
+      expect(active['boot_elapsed'], isNull);
+      expect(await store.correctionHistory(id), hasLength(1));
+
+      await store.clockOut(
+        Moment(start + 1200000, zone, boot: 1, uptime: 2200000),
+      );
+      final saved = await store.recordById('work', id);
+      expect(saved['issue'], isNull);
+      expect(saved['seconds'], 1800);
+      expect(await store.activeClock(), isNull);
+    },
+  );
+
+  test(
     'an installed v1 database upgrades and live clock is recovered after a reopen',
     () async {
       final dir = await Directory.systemTemp.createTemp();

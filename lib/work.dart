@@ -265,7 +265,13 @@ extension WorkRecords on Store {
     final end = changes['end_at'] as int?;
     final seconds = changes['seconds'] as int?;
     final kind = changes['kind'] as String;
-    final activeTimer = kind == 'task' && start != null && end == null;
+    final editingOpenClock =
+        kind == 'clock' &&
+        original != null &&
+        original['kind'] == 'clock' &&
+        ongoing(original);
+    final activeTimer =
+        start != null && end == null && (kind == 'task' || editingOpenClock);
     if (!activeTimer &&
         ((start == null) != (end == null) ||
             (start != null && end! < start) ||
@@ -291,6 +297,12 @@ extension WorkRecords on Store {
         'id': id,
         'updated_at': now,
         if (original == null) 'created_at': now,
+        if (activeTimer &&
+            original != null &&
+            start != original['start_at']) ...{
+          'boot_count': null,
+          'boot_elapsed': null,
+        },
         if (start != null && end != null) 'seconds': (end - start) ~/ 1000,
       };
       if (original == null) {
