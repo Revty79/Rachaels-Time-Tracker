@@ -7,6 +7,7 @@ import 'package:rachaels_timeclock/calendar.dart';
 import 'package:rachaels_timeclock/dashboard.dart';
 import 'package:rachaels_timeclock/mileage.dart';
 import 'package:rachaels_timeclock/report_data.dart';
+import 'package:rachaels_timeclock/review_day.dart';
 import 'package:rachaels_timeclock/schedule.dart';
 import 'package:rachaels_timeclock/store.dart';
 import 'package:rachaels_timeclock/work.dart';
@@ -161,6 +162,107 @@ void main() {
     expect(find.text('Time entries to review'), findsOneWidget);
     expect(find.textContaining('Check these times.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Review My Day refreshes saved changes and shows live time', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(645, 910));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final folder = Directory.systemTemp.createTempSync();
+    final day = daysAfter(civil(DateTime.now()), -1);
+    var now = day.add(const Duration(hours: 14));
+    final store = (await tester.runAsync(() async {
+      final store = await Store.open(
+        practice: false,
+        directory: folder.path,
+        factory: databaseFactoryFfi,
+      );
+      Moment before(int seconds) => Moment(
+        now.subtract(Duration(seconds: seconds)).millisecondsSinceEpoch,
+        'offset:0',
+      );
+      await store.clockIn(before(600));
+      await store.clockOut(before(581));
+      await store.clockIn(before(10));
+      return store;
+    }))!;
+    addTearDown(() async {
+      await store.db.close();
+      await folder.delete(recursive: true);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      DayReview(store: store, day: day, now: () => now),
+                ),
+              ),
+              child: const Text('Open review'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String text) async {
+      final button = find.text(text);
+      await tester.ensureVisible(button);
+      await tester.pump();
+      await tester.tap(button);
+      for (var attempt = 0; attempt < 25; attempt++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await tap('Open review');
+    await tap('Continue');
+    await tap('Continue');
+    final combinedTotal = find.widgetWithText(
+      ListTile,
+      'Combined working time',
+    );
+    expect(
+      find.descendant(of: combinedTotal, matching: find.text('00:00:29')),
+      findsOneWidget,
+    );
+    now = now.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      find.descendant(of: combinedTotal, matching: find.text('00:00:30')),
+      findsOneWidget,
+    );
+
+    await tap('Add a missed trip');
+    await tester.enterText(
+      find.byKey(const ValueKey('Miles driven for work')),
+      '2.5',
+    );
+    await tap('Save mileage');
+    await tap('Done');
+    expect(tester.takeException(), isNull);
+    expect(find.text('2.5 miles'), findsOneWidget);
+    expect(
+      find.descendant(of: combinedTotal, matching: find.text('00:00:30')),
+      findsOneWidget,
+    );
+    await tap('Complete review');
+    expect(find.text('Open review'), findsOneWidget);
+    final reviewed = await tester.runAsync(
+      () async => store.reviewedDay(
+        day,
+        await store.workRecords(),
+        await store.mileageRecords(),
+      ),
+    );
+    expect(reviewed, isTrue);
   });
 
   test(
