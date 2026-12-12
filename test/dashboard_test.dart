@@ -185,6 +185,15 @@ void main() {
       await store.clockIn(before(600));
       await store.clockOut(before(581));
       await store.clockIn(before(10));
+      await store.saveWork({
+        'kind': 'text_in',
+        'local_day': dayKey(day),
+        'zone': 'offset:0',
+        'seconds': 120,
+        'unit_estimate': 120,
+        'classification': 'review',
+        'category': 'Administrative work',
+      });
       return store;
     }))!;
     addTearDown(() async {
@@ -225,18 +234,22 @@ void main() {
     await tap('Open review');
     await tap('Continue');
     await tap('Continue');
+    expect(
+      find.textContaining('Complete review accepts 1 pending entry'),
+      findsOneWidget,
+    );
     final combinedTotal = find.widgetWithText(
       ListTile,
       'Combined working time',
     );
     expect(
-      find.descendant(of: combinedTotal, matching: find.text('00:00:29')),
+      find.descendant(of: combinedTotal, matching: find.text('00:02:29')),
       findsOneWidget,
     );
     now = now.add(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
     expect(
-      find.descendant(of: combinedTotal, matching: find.text('00:00:30')),
+      find.descendant(of: combinedTotal, matching: find.text('00:02:30')),
       findsOneWidget,
     );
 
@@ -250,17 +263,20 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('2.5 miles'), findsOneWidget);
     expect(
-      find.descendant(of: combinedTotal, matching: find.text('00:00:30')),
+      find.descendant(of: combinedTotal, matching: find.text('00:02:30')),
       findsOneWidget,
     );
     await tap('Complete review');
     expect(find.text('Open review'), findsOneWidget);
+    final saved = (await tester.runAsync(store.workRecords))!;
+    final text = saved.singleWhere((row) => row['kind'] == 'text_in');
+    expect(text['classification'], 'outside');
+    expect(
+      calculate(saved, day, 1, now.millisecondsSinceEpoch).single.combined,
+      150,
+    );
     final reviewed = await tester.runAsync(
-      () async => store.reviewedDay(
-        day,
-        await store.workRecords(),
-        await store.mileageRecords(),
-      ),
+      () async => store.reviewedDay(day, saved, await store.mileageRecords()),
     );
     expect(reviewed, isTrue);
   });

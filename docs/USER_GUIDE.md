@@ -16,7 +16,7 @@ Try **Learn with practice records**, or open **Help and learning** from Settings
 - Use **Add forgotten work** to enter an interval or a duration. If you enter only a duration, specify whether any of it was already counted. Choose **Needs review** if you are unsure.
 - Tap **Mileage** to record the distance or both odometer readings. Add travel time separately if it was work time.
 - Open **History**, select a date, and tap an item to correct it or add notes. Clock-in and clock-out notes can be edited separately. Use the standard phone keyboard microphone if your device offers it. Leave out names or details about clients and the contents of messages.
-- Use **Review My Day** to check your sessions, notes, communications and mileage. You can keep editing after completing the review.
+- Use **Review My Day** to check your sessions, notes, communications and mileage. The final step previews what will count. **Complete review** accepts the date’s pending entries together, keeps any recorded overlap adjustments, and updates the total. Check durations without an overlap choice before accepting them because they count in full. Entries with missing or invalid times can be corrected from the final step. You can also select a date in **History** and tap **Review this day**.
 
 ## Build a caregiver schedule
 

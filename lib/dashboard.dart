@@ -37,11 +37,16 @@ class DashboardData {
     );
   }
 
-  String reviewStatus(DateTime day, List<RowData> work) => lastReview == null
-      ? 'Review not completed'
-      : lastReview == reviewFingerprint(day, work, trips)
-      ? 'Reviewed today'
-      : 'Records changed since your review';
+  String reviewStatus(DateTime day, List<RowData> work, {int? now}) {
+    if (lastReview == null) return 'Review not completed';
+    final instant = now ?? DateTime.now().millisecondsSinceEpoch;
+    if (pendingTimeForDay(day, work, instant).isNotEmpty) {
+      return 'Entries still need review';
+    }
+    return lastReview == reviewFingerprint(day, work, trips, now: instant)
+        ? 'Reviewed today'
+        : 'Records changed since your review';
+  }
 
   String periodStatus(PayPeriod period) => switch (reports
       .where((row) => reportPeriod(row) == period)
@@ -257,7 +262,7 @@ class DashboardDetails extends StatelessWidget {
       final period = calculate(work, first, count, now);
       final actual = period.fold(0, (total, item) => total + item.actual);
       final estimated = period.fold(0, (total, item) => total + item.estimated);
-      final review = data.reviewStatus(day, work);
+      final review = data.reviewStatus(day, work, now: now);
       final hasActivity = todaysWork.isNotEmpty || trips.isNotEmpty;
       final pending = data.pending(day, settings, work, now);
       final attention =

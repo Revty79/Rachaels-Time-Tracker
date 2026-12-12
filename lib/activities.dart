@@ -82,30 +82,106 @@ extension Activities on Store {
     List<RowData> work,
     List<RowData> mileage,
   ) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
     final key = dayKey(day);
-    return await learningValue('daily-$key') ==
-        reviewFingerprint(day, work, mileage);
+    return pendingTimeForDay(day, work, now).isEmpty &&
+        await learningValue('daily-$key') ==
+            reviewFingerprint(day, work, mileage, now: now);
   }
 
-  Future<void> markReviewed(
+  Future<({int accepted, int remaining})> markReviewed(
     DateTime day,
     List<RowData> work,
-    List<RowData> mileage,
-  ) => saveLearning(
-    'daily-${dayKey(day)}',
-    reviewFingerprint(day, work, mileage),
-  );
+    List<RowData> mileage, {
+    int? now,
+  }) async {
+    final instant = now ?? DateTime.now().millisecondsSinceEpoch;
+    final expected = reviewFingerprint(day, work, mileage, now: instant);
+    return db.transaction((txn) async {
+      var current = await txn.query('work', where: 'deleted = 0');
+      final trips = await txn.query('mileage', where: 'deleted = 0');
+      if (expected != reviewFingerprint(day, current, trips, now: instant)) {
+        throw const FormatException(
+          'These records changed. Check the updated totals and try again.',
+        );
+      }
+      final pending = pendingTimeForDay(day, current, instant).toList();
+      final accepted = timeReadyToAccept(pending, instant);
+      if (accepted.isNotEmpty) {
+        final changedAt = DateTime.now().millisecondsSinceEpoch;
+        for (final row in pending) {
+          if (accepted[row['id']] case final updated?) {
+            await changeRecord(txn, 'work', row, {
+              ...updated,
+              'updated_at': changedAt,
+            });
+          }
+        }
+        current = await txn.query('work', where: 'deleted = 0');
+      }
+      await txn.insert('learning', {
+        'name': 'daily-${dayKey(day)}',
+        'value': reviewFingerprint(day, current, trips, now: instant),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return (
+        accepted: accepted.length,
+        remaining: pending.length - accepted.length,
+      );
+    });
+  }
+}
+
+Iterable<RowData> pendingTimeForDay(
+  DateTime day,
+  List<RowData> work,
+  int now,
+) => work.where(
+  (row) =>
+      row['deleted'] != 1 &&
+      needsTimeReview(row) &&
+      appliesToDay(row, day, now),
+);
+
+Map<String, RowData> timeReadyToAccept(Iterable<RowData> pending, int now) => {
+  for (final row in pending)
+    if (_acceptedClassification(row, now) case final classification?)
+      row['id'] as String: {
+        ...row,
+        'classification': classification,
+        'issue': null,
+      },
+};
+
+String? _acceptedClassification(RowData row, int now) {
+  final start = row['start_at'] as int?;
+  final end = row['end_at'] as int?;
+  if (start != null) {
+    return end != null && end >= start && end <= now ? 'interval' : null;
+  }
+  final seconds = row['seconds'] as int?;
+  if (end != null || seconds == null || seconds <= 0) return null;
+  final extra = row['extra_seconds'] as int?;
+  // The overlap check preserves the recorded extra time when it flags a partial entry.
+  final validExtra = extra != null && extra > 0 && extra < seconds;
+  return switch (row['classification']) {
+    'included' => 'included',
+    'outside' => 'outside',
+    'partial' || 'review' when validExtra => 'partial',
+    'review' when extra == null => 'outside',
+    _ => null,
+  };
 }
 
 String reviewFingerprint(
   DateTime day,
   List<RowData> work,
-  List<RowData> mileage,
-) {
-  final now = DateTime.now().millisecondsSinceEpoch;
+  List<RowData> mileage, {
+  int? now,
+}) {
+  final instant = now ?? DateTime.now().millisecondsSinceEpoch;
   final parts = [
     for (final row in work)
-      if (appliesToDay(row, day, now))
+      if (appliesToDay(row, day, instant))
         '${row['id']}:${row['updated_at']}:${row['end_at']}',
     for (final row in mileage)
       if (row['local_day'] == dayKey(day)) '${row['id']}:${row['updated_at']}',

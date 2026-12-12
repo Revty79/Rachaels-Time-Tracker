@@ -11,6 +11,7 @@ import 'guidance.dart';
 import 'main.dart' show PageList;
 import 'mileage.dart';
 import 'mileage_ui.dart';
+import 'review_day.dart';
 import 'store.dart';
 import 'work.dart';
 
@@ -609,6 +610,14 @@ class _WorkHistoryState extends State<WorkHistory> {
             Text(
               '${totals.review} need review • ${totals.active} still running',
             ),
+          FilledButton.tonalIcon(
+            onPressed: () async {
+              await reviewDay(context, widget.store, day);
+              if (mounted) refresh();
+            },
+            icon: const Icon(Icons.checklist),
+            label: const Text('Review this day'),
+          ),
           FilledButton.tonalIcon(
             onPressed: () async {
               if (await editWork(context, widget.store, day) && mounted) {

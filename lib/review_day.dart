@@ -68,17 +68,32 @@ class _DayReviewState extends State<DayReview> {
     setState(() => step = next);
   }
 
-  Future<void> complete(List<RowData> work, List<RowData> mileage) async {
+  Future<void> complete(
+    List<RowData> work,
+    List<RowData> mileage,
+    int now,
+  ) async {
     if (finishing) return;
     setState(() => finishing = true);
     try {
-      await widget.store.markReviewed(widget.day, work, mileage);
-      if (!mounted) return;
+      final result = await widget.store.markReviewed(
+        widget.day,
+        work,
+        mileage,
+        now: now,
+      );
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       Navigator.pop(context);
-      feedback(context, 'Daily review completed.');
+      feedback(
+        context,
+        result.remaining == 0
+            ? 'Daily review completed. Your total is updated.'
+            : 'Review saved. Some entries still need time corrections.',
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => finishing = false);
+      refresh();
       feedback(context, errorText(error));
     }
   }
@@ -89,8 +104,10 @@ class _DayReviewState extends State<DayReview> {
     super.dispose();
   }
 
-  Widget action(String title, Future<bool> Function() tap) =>
-      OutlinedButton(onPressed: () => change(tap()), child: Text(title));
+  Widget action(String title, Future<bool> Function() tap) => OutlinedButton(
+    onPressed: finishing ? null : () => change(tap()),
+    child: Text(title),
+  );
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -110,7 +127,25 @@ class _DayReviewState extends State<DayReview> {
         final day = widget.day;
         final store = widget.store;
         final rows = work.where((row) => appliesToDay(row, day, now)).toList();
-        final totals = calculate(work, day, 1, now).single;
+        final pending = rows.where(needsTimeReview);
+        final accepted = step == 2
+            ? timeReadyToAccept(pending, now)
+            : const <String, RowData>{};
+        final totals = calculate(
+          [for (final row in work) accepted[row['id']] ?? row],
+          day,
+          1,
+          now,
+        ).single;
+        final includesOvernight = accepted.values.any((row) {
+          final start = row['start_at'] as int?;
+          final end = row['end_at'] as int?;
+          final zone = row['zone'] as String;
+          return start != null &&
+              end != null &&
+              (start < midnight(day, zone) ||
+                  end > midnight(daysAfter(day, 1), zone));
+        });
         final notes = rows.where(
           (row) =>
               row['kind'] == 'clock' &&
@@ -182,9 +217,23 @@ class _DayReviewState extends State<DayReview> {
                 ),
             ],
             if (step == 2) ...[
-              const Text(
-                'Check your totals. You can still change any records after completing this review.',
+              Text(
+                accepted.isEmpty
+                    ? 'Check your totals. You can still change any records after completing this review.'
+                    : 'Complete review accepts ${accepted.length == 1 ? '1 pending entry' : '${accepted.length} pending entries'}. The totals below show what will count.',
               ),
+              if (accepted.values.any(
+                (row) =>
+                    row['start_at'] == null &&
+                    row['classification'] == 'outside',
+              ))
+                const Text(
+                  'Pending durations without an overlap adjustment count in full. Edit any that were already covered before accepting them.',
+                ),
+              if (includesOvernight)
+                const Text(
+                  'Accepting an overnight session credits its time to each date it covers.',
+                ),
               ListTile(
                 title: const Text('Actual working time'),
                 trailing: Text(liveLabel(totals.actual)),
@@ -210,9 +259,26 @@ class _DayReviewState extends State<DayReview> {
                   '${miles(trip['units'] as int)} miles • Review trip',
                   () => showTrip(context, store, trip),
                 ),
-              if (totals.review > 0 || totals.active > 0)
+              if (totals.review > 0)
+                for (final row in pending.where(
+                  (row) => !accepted.containsKey(row['id']),
+                ))
+                  Card(
+                    child: ListTile(
+                      title: Text(
+                        'Correct times for ${workLabel(row).toLowerCase()}',
+                      ),
+                      subtitle: Text(recordSummary(context, row)),
+                      onTap: finishing
+                          ? null
+                          : () => change(showRecord(context, store, row)),
+                    ),
+                  ),
+              if (totals.active > 0)
                 Text(
-                  '${totals.review} entries need review. ${totals.active} timers are still running.',
+                  totals.active == 1
+                      ? '1 timer is still running.'
+                      : '${totals.active} timers are still running.',
                 ),
             ],
             FilledButton(
@@ -220,7 +286,7 @@ class _DayReviewState extends State<DayReview> {
                   ? null
                   : step < 2
                   ? () => reviewStep(step + 1)
-                  : () => complete(work, mileage),
+                  : () => complete(work, mileage, now),
               child: Text(step < 2 ? 'Continue' : 'Complete review'),
             ),
             if (step > 0)
