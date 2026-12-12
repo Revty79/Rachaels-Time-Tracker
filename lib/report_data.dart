@@ -1,11 +1,9 @@
 import 'dart:convert';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:sqflite/sqflite.dart';
 
 import 'calendar.dart';
-import 'jobs.dart';
 import 'mileage.dart';
 import 'store.dart';
 import 'work.dart';
@@ -28,9 +26,8 @@ class ReportSnapshot {
     DatabaseExecutor db,
     Preferences prefs,
     PayPeriod period,
-    int now, {
-    Job? job,
-  }) async {
+    int now,
+  ) async {
     if (!period.isValid) {
       throw const FormatException('Choose dates within a 366-day pay period.');
     }
@@ -44,39 +41,29 @@ class ReportSnapshot {
       where: 'deleted = 0',
       orderBy: 'created_at, id',
     );
-    final scoped = job == null
-        ? records
-        : records.where((row) => row['job_id'] == job.id).toList();
-    final work = scoped
+    final work = records
         .where((row) => dates.any((date) => appliesToDay(row, date, now)))
-        .map(_snapshotRecord)
         .toList();
     final mileage = tripsBetween(
       await db.query(
         'mileage',
-        where: job == null ? 'deleted = 0' : 'deleted = 0 AND job_id = ?',
-        whereArgs: job == null ? null : [job.id],
+        where: 'deleted = 0',
         orderBy: 'local_day, created_at, id',
       ),
       dates.first,
       dates.last,
-    ).map(_snapshotRecord).toList();
+    );
     final allocated = <String, List<int>>{};
     final totals = calculate(
-      scoped,
+      records,
       first,
       dates.length,
       now,
       credited: allocated,
     );
-    final conflicts = job == null
-        ? <String>[]
-        : _crossJobOverlaps(work, records, job.id, period, now);
     return ReportSnapshot({
       'employee': prefs.employee,
       'employer': prefs.employer,
-      if (job != null) 'job': job.toRow(),
-      if (conflicts.isNotEmpty) 'job_conflicts': conflicts,
       'workweek': prefs.workweek,
       'first': dayKey(first),
       if (dates.length != defaultPayPeriodDays) 'last': dayKey(period.last),
@@ -102,11 +89,6 @@ class ReportSnapshot {
 
   String get employee => data['employee'] as String;
   String get employer => data['employer'] as String;
-  Job? get job => data['job'] == null
-      ? null
-      : Job.fromRow(data['job'] as Map<String, dynamic>);
-  List<String> get jobConflicts =>
-      List<String>.from(data['job_conflicts'] as List? ?? const []);
   int get workweek => data['workweek'] as int;
   DateTime get first => DateTime.parse('${data['first']}T00:00:00Z');
   DateTime get last => data['last'] == null
@@ -123,8 +105,7 @@ class ReportSnapshot {
       .map((row) => Map<String, Object?>.from(row as Map))
       .toList();
   int total(String key) => days.fold(0, (sum, row) => sum + (row[key] as int));
-  bool get needsReview =>
-      total('review') > 0 || total('active') > 0 || jobConflicts.isNotEmpty;
+  bool get needsReview => total('review') > 0 || total('active') > 0;
   int get combined => total('actual') + total('estimated');
 
   List<(int, int)> get weeks {
@@ -252,43 +233,6 @@ class ReportSnapshot {
   }
 }
 
-RowData _snapshotRecord(RowData row) =>
-    row['job_id'] == null ? (Map.of(row)..remove('job_id')) : row;
-
-List<String> _crossJobOverlaps(
-  List<RowData> work,
-  List<RowData> records,
-  String jobId,
-  PayPeriod period,
-  int now,
-) {
-  final others = records
-      .where(
-        (row) =>
-            row['job_id'] != null &&
-            row['job_id'] != jobId &&
-            row['start_at'] != null &&
-            row['issue'] == null,
-      )
-      .toList();
-  return [
-    for (final row in work)
-      if (row['start_at'] case final int start)
-        if (row['issue'] == null)
-          if (others.any((other) {
-            final zone = row['zone'] as String;
-            final from = math.max(start, midnight(period.first, zone));
-            final until = math.min(
-              row['end_at'] as int? ?? now,
-              midnight(daysAfter(period.last, 1), zone),
-            );
-            return math.max(from, other['start_at'] as int) <
-                math.min(until, other['end_at'] as int? ?? now);
-          }))
-            row['id'] as String,
-  ];
-}
-
 String _describeTime(List<RowData> records, {required bool needsReview}) {
   final sessions = <String>[];
   final actual = <String, int>{};
@@ -400,26 +344,16 @@ Preferences _settings(List<RowData> rows, Preferences fallback) => rows.isEmpty
         jsonDecode(rows.single['payload'] as String) as Map<String, dynamic>,
       );
 
-String _jobFilter(String? jobId) =>
-    jobId == null ? 'job_id IS NULL' : 'job_id = ?';
-
 extension Reports on Store {
   Future<ReportSnapshot> preview(
     DateTime start,
     Preferences settings, {
     DateTime? last,
-    String? jobId,
   }) => db.transaction(
-    (txn) async => ReportSnapshot.read(
-      txn,
-      settings,
-      (
-        first: civil(start),
-        last: last == null ? payPeriodStarting(start).last : civil(last),
-      ),
-      DateTime.now().millisecondsSinceEpoch,
-      job: jobId == null ? null : await readJob(txn, jobId),
-    ),
+    (txn) => ReportSnapshot.read(txn, settings, (
+      first: civil(start),
+      last: last == null ? payPeriodStarting(start).last : civil(last),
+    ), DateTime.now().millisecondsSinceEpoch),
   );
 
   Future<ArchivedReport> saveReport(
@@ -429,7 +363,6 @@ extension Reports on Store {
     String comments,
     MakeWorkbook workbook, {
     DateTime? last,
-    String? jobId,
   }) async => db.transaction((txn) async {
     if (layout == ReportLayout.personal) {
       throw ArgumentError(
@@ -438,21 +371,10 @@ extension Reports on Store {
     }
     final prefs = _settings(await txn.query('preferences'), fallback);
     final generated = DateTime.now();
-    final snap = await ReportSnapshot.read(
-      txn,
-      prefs,
-      (
-        first: civil(first),
-        last: last == null ? payPeriodStarting(first).last : civil(last),
-      ),
-      generated.millisecondsSinceEpoch,
-      job: jobId == null ? null : await readJob(txn, jobId),
-    );
-    if (snap.jobConflicts.isNotEmpty) {
-      throw const FormatException(
-        'Resolve overlapping time assigned to different jobs before generating an invoice.',
-      );
-    }
+    final snap = await ReportSnapshot.read(txn, prefs, (
+      first: civil(first),
+      last: last == null ? payPeriodStarting(first).last : civil(last),
+    ), generated.millisecondsSinceEpoch);
     await txn.insert('periods', {
       'id': Store.id.v4(),
       'start_day': dayKey(first),
@@ -465,8 +387,8 @@ extension Reports on Store {
     )).single;
     final previous = (await txn.query(
       'reports',
-      where: 'period_id = ? AND ${_jobFilter(jobId)}',
-      whereArgs: [period['id'], if (jobId != null) jobId],
+      where: 'period_id = ?',
+      whereArgs: [period['id']],
     )).firstOrNull;
     if (previous?['status'] == 'submitted') {
       throw const FormatException(
@@ -478,7 +400,6 @@ extension Reports on Store {
       await txn.insert('reports', {
         'id': report,
         'period_id': period['id'],
-        'job_id': jobId,
         'status': 'draft',
       });
     }
@@ -513,15 +434,11 @@ extension Reports on Store {
     return ArchivedReport(row, previous?['status'] as String? ?? 'draft');
   });
 
-  Future<List<RowData>> reportIndex({String? jobId}) => db.rawQuery(
-    '''
+  Future<List<RowData>> reportIndex() => db.rawQuery('''
     SELECT v.id, v.revision, v.filename, v.generated_at, v.submitted_at, v.layout, r.status, p.start_day, p.end_day
     FROM report_revisions v JOIN reports r ON r.id = v.report_id
-    JOIN periods p ON p.id = r.period_id WHERE r.${_jobFilter(jobId)}
-    ORDER BY p.start_day DESC, p.end_day DESC, v.revision DESC
-  ''',
-    [if (jobId != null) jobId],
-  );
+    JOIN periods p ON p.id = r.period_id ORDER BY p.start_day DESC, p.end_day DESC, v.revision DESC
+  ''');
 
   Future<ArchivedReport> archivedReport(String id) async {
     final row = (await db.rawQuery(
@@ -531,19 +448,14 @@ extension Reports on Store {
     return ArchivedReport(row, row['status'] as String);
   }
 
-  Future<void> reopenPeriod(
-    DateTime day, {
-    DateTime? last,
-    String? jobId,
-  }) async {
+  Future<void> reopenPeriod(DateTime day, {DateTime? last}) async {
     await db.rawUpdate(
       '''
       UPDATE reports SET status = 'reopened', reopened_at = ?
-      WHERE status = 'submitted' AND ${_jobFilter(jobId)} AND period_id = (SELECT id FROM periods WHERE start_day = ? AND end_day = ?)
+      WHERE status = 'submitted' AND period_id = (SELECT id FROM periods WHERE start_day = ? AND end_day = ?)
     ''',
       [
         DateTime.now().millisecondsSinceEpoch,
-        if (jobId != null) jobId,
         dayKey(day),
         dayKey(last ?? payPeriodStarting(day).last),
       ],
@@ -569,13 +481,11 @@ extension Reports on Store {
       );
     }
     final now = DateTime.now();
-    final archived = ArchivedReport(row, row['status'] as String).snapshot;
     final current = await ReportSnapshot.read(
       txn,
       _settings(await txn.query('preferences'), fallback),
-      archived.period,
+      selected.snapshot.period,
       now.millisecondsSinceEpoch,
-      job: archived.job,
     );
     if (current.needsReview) {
       throw const FormatException(
@@ -617,16 +527,10 @@ String reportFilename(
       .split(RegExp(r'\s+'))
       .first
       .replaceAll(RegExp('[^A-Za-z0-9_-]'), '');
-  final job = snap.job;
-  final jobName = job?.name.replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '_') ?? '';
-  final shortJobName = jobName.substring(0, math.min(jobName.length, 40));
   final kind = switch (layout) {
     ReportLayout.supporting => 'Supporting_Work',
     ReportLayout.personal => 'Private_Corrections',
-    _ =>
-      job == null
-          ? 'Timesheet'
-          : 'Invoice_${shortJobName}_${job.id.split('-').first}',
+    _ => 'Timesheet',
   };
   return '${practice ? 'PRACTICE_' : ''}${employee.isEmpty ? 'Employee' : employee}_${kind}_${dayKey(snap.first)}_to_${dayKey(snap.last)}${revision > 1 ? '_Rev$revision' : ''}.xlsx';
 }

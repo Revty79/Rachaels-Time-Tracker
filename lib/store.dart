@@ -71,7 +71,7 @@ class Store {
   final Database db;
   final bool practice;
   static const id = Uuid();
-  static const schemaVersion = 8;
+  static const schemaVersion = 7;
 
   static Future<Store> open({
     required bool practice,
@@ -160,27 +160,7 @@ class Store {
         await db.execute(sql);
       }
     }
-    if (from < 8 && to >= 8) {
-      for (final sql in schemaV8) {
-        await db.execute(sql);
-      }
-    }
   }
-
-  static const schemaV8 = [
-    '''CREATE TABLE jobs (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, client TEXT NOT NULL,
-      rate_cents INTEGER NOT NULL CHECK(rate_cents BETWEEN 1 AND 99999999),
-      selected INTEGER NOT NULL DEFAULT 0 CHECK(selected IN (0, 1))
-    )''',
-    'CREATE UNIQUE INDEX one_selected_job ON jobs(selected) WHERE selected = 1',
-    'ALTER TABLE work ADD COLUMN job_id TEXT REFERENCES jobs(id)',
-    'ALTER TABLE mileage ADD COLUMN job_id TEXT REFERENCES jobs(id)',
-    'ALTER TABLE reports ADD COLUMN job_id TEXT REFERENCES jobs(id)',
-    'DROP INDEX one_report_per_period',
-    'CREATE UNIQUE INDEX one_general_report_per_period ON reports(period_id) WHERE job_id IS NULL',
-    'CREATE UNIQUE INDEX one_job_report_per_period ON reports(period_id, job_id) WHERE job_id IS NOT NULL',
-  ];
 
   static const schemaV7 = [
     '''CREATE TABLE periods_v7 (

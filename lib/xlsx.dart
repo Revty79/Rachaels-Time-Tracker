@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 
 import 'calendar.dart';
-import 'jobs.dart';
 import 'mileage.dart';
 import 'report_data.dart';
 import 'store.dart';
@@ -46,7 +45,6 @@ enum ExcelFormat {
   wrap,
   shortDate,
   timeNote,
-  money,
 }
 
 enum RowStyle { plain, alternate, heading, subtotal, title, total }
@@ -64,8 +62,6 @@ class ExcelValue {
       ExcelValue(seconds / 86400, ExcelFormat.duration, formula);
   static ExcelValue distance(int units, [String? formula]) =>
       ExcelValue(units / unitsPerMile, ExcelFormat.miles, formula);
-  static ExcelValue money(int cents, [String? formula]) =>
-      ExcelValue(cents / 100, ExcelFormat.money, formula);
   static ExcelValue clock(String? time) {
     if (time == null || time.isEmpty) return const ExcelValue('');
     final parts = time.split(':').map(int.parse).toList();
@@ -173,13 +169,12 @@ class ExcelSheet {
 String _styles() {
   final out = StringBuffer(_xml)
     ..write(
-      '<styleSheet xmlns="$_sheetNs"><numFmts count="6">'
+      '<styleSheet xmlns="$_sheetNs"><numFmts count="5">'
       '<numFmt numFmtId="164" formatCode="ddd, mmm d, yyyy"/>'
       '<numFmt numFmtId="165" formatCode="[h]:mm:ss"/>'
       '<numFmt numFmtId="166" formatCode="0.0##"/>'
       '<numFmt numFmtId="167" formatCode="h:mm:ss AM/PM"/>'
-      '<numFmt numFmtId="168" formatCode="yyyy-mm-dd"/>'
-      '<numFmt numFmtId="169" formatCode="&quot;\$&quot;#,##0.00"/></numFmts>',
+      '<numFmt numFmtId="168" formatCode="yyyy-mm-dd"/></numFmts>',
     );
   out.write('<fonts count="4">');
   for (final (index, color) in [
@@ -222,7 +217,6 @@ String _styles() {
         ExcelFormat.miles => 166,
         ExcelFormat.clock => 167,
         ExcelFormat.shortDate => 168,
-        ExcelFormat.money => 169,
         _ => 0,
       };
       final alignment = style == RowStyle.heading
@@ -307,22 +301,15 @@ void _heading(
   int revision,
   DateTime generated,
 ) {
-  final job = data.job;
   sheet.title(practice ? 'PRACTICE REPORT - $title' : title);
   sheet.row([
-    job == null ? 'Employee' : 'Contractor',
+    'Employee',
     data.employee,
     null,
     'Generated',
     ExcelValue.date(generated, compact: true),
   ]);
-  sheet.row([
-    job == null ? 'Employer' : 'Client',
-    job?.client ?? data.employer,
-    null,
-    'Revision',
-    revision,
-  ]);
+  sheet.row(['Employer', data.employer, null, 'Revision', revision]);
   sheet.row([
     'Pay period begins',
     ExcelValue.date(data.first, compact: true),
@@ -335,7 +322,7 @@ void _heading(
   }
 }
 
-(ExcelSheet, int) _timesheet(
+ExcelSheet _timesheet(
   ReportSnapshot data,
   bool practice,
   int revision,
@@ -403,7 +390,6 @@ void _heading(
   }
   String rollup(String col) =>
       'SUM(${subtotalRows.map((row) => '$col$row').join(',')})';
-  final totalRow = sheet.next;
   sheet.row(
     [
       'Pay-period total',
@@ -428,79 +414,6 @@ void _heading(
     '',
     'Approval date',
   ], height: 23);
-  return (sheet, totalRow);
-}
-
-ExcelSheet _invoice(
-  ReportSnapshot data,
-  Job job,
-  int revision,
-  DateTime generated,
-  int timesheetTotalRow,
-  bool practice,
-) {
-  const nameWidth = 38;
-  final sheet = ExcelSheet('Invoice', [
-    26,
-    nameWidth.toDouble(),
-    22,
-    24,
-  ], singlePage: true);
-  sheet.title(
-    practice
-        ? 'PRACTICE REPORT - Contract work invoice'
-        : 'Contract work invoice',
-  );
-  sheet.row([
-    'Invoice reference',
-    'WT-${job.id.split('-').first}-${dayKey(data.first)}-${dayKey(data.last)}',
-    'Invoice date',
-    ExcelValue.date(generated, compact: true),
-  ]);
-  sheet.row([
-    'From',
-    ExcelValue(data.employee, ExcelFormat.wrap),
-    'Revision',
-    revision,
-  ], height: _height(data.employee, nameWidth));
-  sheet.row([
-    'Bill to',
-    ExcelValue(job.client, ExcelFormat.wrap),
-  ], height: _height(job.client, nameWidth));
-  sheet.row([
-    'Job',
-    ExcelValue(job.name, ExcelFormat.wrap),
-  ], height: _height(job.name, nameWidth));
-  sheet.row([
-    'Service period begins',
-    ExcelValue.date(data.first, compact: true),
-    'Service period ends',
-    ExcelValue.date(data.last, compact: true),
-  ]);
-  if (data.needsReview) {
-    sheet.row(['DRAFT - Resolve work entries before sending.']);
-  }
-  sheet.row([]);
-  sheet.heading([
-    'Description',
-    'Billable time',
-    'Hourly rate (USD)',
-    'Amount due (USD)',
-  ]);
-  final row = sheet.next;
-  sheet.row(
-    [
-      'Contract services',
-      ExcelValue.time(data.combined, 'Timesheet!E$timesheetTotalRow'),
-      ExcelValue.money(job.rateCents),
-      ExcelValue.money(
-        invoiceAmountCents(data.combined, job.rateCents),
-        'IF(COUNT(D$row)=0,"",ROUND(ROUND(C$row*86400,0)*D$row/3600,2))',
-      ),
-    ],
-    style: RowStyle.total,
-    height: 20,
-  );
   return sheet;
 }
 
@@ -699,27 +612,14 @@ Uint8List makeReport(
   DateTime generated,
   String comments,
   bool practice,
-) {
-  final sheets = <ExcelSheet>[];
-  if (layout == ReportLayout.standard || layout == ReportLayout.both) {
-    final (timesheet, totalRow) = _timesheet(
-      data,
-      practice,
-      revision,
-      generated,
-      comments,
-    );
-    if (data.job case final job?) {
-      sheets.add(_invoice(data, job, revision, generated, totalRow, practice));
-    }
-    sheets.add(timesheet);
-    sheets.add(_activity(data, practice, revision, generated));
-  }
-  if (layout != ReportLayout.standard) {
-    sheets.add(_supporting(data, practice, revision, generated));
-  }
-  return writeWorkbook(sheets);
-}
+) => writeWorkbook([
+  if (layout == ReportLayout.standard || layout == ReportLayout.both) ...[
+    _timesheet(data, practice, revision, generated, comments),
+    _activity(data, practice, revision, generated),
+  ],
+  if (layout != ReportLayout.standard)
+    _supporting(data, practice, revision, generated),
+]);
 
 ExcelSheet privateSupportingWork(ReportSnapshot data, bool practice) =>
     _supporting(data, practice, 1, DateTime.now());

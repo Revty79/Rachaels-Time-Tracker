@@ -11,11 +11,10 @@ The application opens `timeclock.sqlite` in app-private storage. Practice uses `
 | 5 | Adds caregiver roster, shift records, repeat-series IDs and schedule indexes. Caregivers and planned shifts are separate from personal work records. |
 | 6 | Adds the installation-local PIN verifier and biometric preference. The portable backup omits this device setting. |
 | 7 | Identifies archived pay periods by their exact begin and end dates. The migration retains period IDs, report revisions, submitted flags, snapshots and workbook bytes. |
-| 8 | Adds jobs with client names and hourly rates in cents. Work, mileage and reports can reference a job. Each job has its own report per pay period. Existing records start without a job assignment. |
 
 Migrations run in sequence on both fresh and upgraded SQLite databases. Work, mileage, and schedule changes preserve original rows in the correction log. Removed records remain stored with a deletion marker and are excluded from active totals. Reports keep their generated workbook bytes and captured data on each revision. The submitted date is stored separately.
 
-The selected pay-period dates are stored in preferences. On upgrade, an installation with only the old begin-date preference uses its previous calculated period until the user saves exact dates. Version 8 accepts version 6 and 7 portable backups and preserves the date range of each archived workbook.
+The selected pay-period dates are stored in preferences. On upgrade, an installation with only the old begin-date preference uses its previous calculated period until the user saves exact dates. Version 7 accepts portable backups made on version 6 and preserves the date range of each archived workbook.
 
 Intervals are stored as UTC instants with integer-second duration, an original civil date and start time-zone, and endpoint offset and zone data where available. The calculation allocates overlapping intervals only once and splits them across civil dates using the stored time zone. An interval beginning in one zone uses its start zone for reporting-day allocation. Completed intervals use elapsed time across daylight saving changes. Duration-only entries contribute the confirmed additional portion. Mileage uses integer thousandths of a mile.
 

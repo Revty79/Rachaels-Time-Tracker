@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:sqflite/sqflite.dart';
 
-import 'app_info.dart';
 import 'main.dart' show PageList;
 import 'store.dart';
 import 'work.dart';
@@ -228,7 +227,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
       if (locked)
         BlockSemantics(
           child: Scaffold(
-            appBar: AppBar(title: const Text(appName)),
+            appBar: AppBar(title: const Text('Rachael’s Timeclock')),
             body: ready
                 ? failedOpen
                       ? const Center(

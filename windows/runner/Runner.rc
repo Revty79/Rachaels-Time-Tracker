@@ -89,11 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "FileDescription", "Work Time Tracker" "\0"
+            VALUE "CompanyName", "com.rachaelstimeclock" "\0"
+            VALUE "FileDescription", "Rachael's Timeclock" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "WorkTimeTracker" "\0"
-            VALUE "OriginalFilename", "WorkTimeTracker.exe" "\0"
-            VALUE "ProductName", "Work Time Tracker" "\0"
+            VALUE "InternalName", "rachaels_timeclock" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 com.rachaelstimeclock. All rights reserved." "\0"
+            VALUE "OriginalFilename", "RachaelsTimeclock.exe" "\0"
+            VALUE "ProductName", "Rachael's Timeclock" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

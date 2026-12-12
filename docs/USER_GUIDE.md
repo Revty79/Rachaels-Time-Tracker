@@ -1,4 +1,4 @@
-# Using Work Time Tracker
+# Using Rachael’s Timeclock
 
 ## Get started
 
@@ -13,14 +13,14 @@ Try **Learn with practice records**, or open **Help and learning** from Settings
 - Use **Phone Call**, **Email**, or **Other Work** to record those activities.
 - Use **Add forgotten work** to enter an interval or a duration. If you enter only a duration, specify whether any of it was already counted. Choose **Needs review** if you are unsure.
 - Tap **Mileage** to record the distance or both odometer readings. Add travel time separately if it was work time.
-- Open **History**, select a date, and tap an item to correct it or add notes. Clock-in and clock-out notes can be edited separately. Use the standard phone keyboard microphone if your device offers it. Leave out private names, sensitive details and message contents.
+- Open **History**, select a date, and tap an item to correct it or add notes. Clock-in and clock-out notes can be edited separately. Use the standard phone keyboard microphone if your device offers it. Leave out names or details about clients and the contents of messages.
 - Use **Review My Day** to check your sessions, notes, communications and mileage. You can keep editing after completing the review.
 
-## Build a shift schedule
+## Build a caregiver schedule
 
-Open **Schedule → People** and add a display name and color. Select a date, tap **Add shift**, choose times and assign the shift if you know who will work it. A shift ending earlier on the clock than it starts continues into the next day. Unassigned shifts remain visible. If you repeat shifts or copy a week, read the preview before saving. When you copy shifts from inactive people, the new shifts are unassigned. An overnight shift contributes planned hours on each day it touches. Tap a saved shift to reassign, change, copy or cancel it.
+Open **Schedule → Caregivers** and add a display name and color. Select a date, tap **Add shift**, and choose times and a caregiver. A shift ending earlier on the clock than it starts continues into the next day. Unassigned shifts remain visible. If you repeat shifts or copy a week, read the preview before saving. Copies of shifts assigned to inactive caregivers appear as unassigned. An overnight shift contributes planned hours on each day it touches. Tap a saved shift to reassign, change, copy or cancel it.
 
-Tap **Start Scheduling Work** to time your own work. Tap **Stop Scheduling Work** when you finish, then add an optional note. If you are also clocked in, overlapping time counts once. Planned shifts stay in Schedule. Select a date in the week you want, then use **Export Weekly Schedule** at the top of Schedule. Review the dates and choose **Save a Copy** to save the separate Excel schedule.
+Tap **Start Scheduling Work** to time your own work. Tap **Stop Scheduling Work** when you finish, then add an optional note. If you are also clocked in, overlapping time counts once. Planned caregiver shifts stay in Schedule. Select a date in the week you want, then use **Export Weekly Schedule** at the top of Schedule. Review the dates and choose **Save a Copy** to save the separate Excel schedule.
 
 ## Prepare and share a timesheet
 
@@ -33,14 +33,6 @@ Use **Standard timesheet** for the usual employer-facing report. Choose the deta
 Choose **Email or Share Timesheet** and select your email app if it appears. The app offers the Excel attachment with a suggested subject and message. Enter your employer’s address and send it from your email app. You can also select **Save a Copy**, choose a folder, and attach the saved file yourself. The app shows the save location. On Windows, **Open in spreadsheet app** opens that copy in the installed app associated with Excel files.
 
 Once you have sent it, choose **Mark as Submitted**. To make changes after submission, reopen the period and generate a revision. The original can still be opened from Reports.
-
-## Invoice a client by job
-
-Open **Settings → Jobs and rates → Add job**. Enter the job name, client name and hourly rate in US dollars. On **Home**, choose that job under **Job for new entries** before clocking in or adding work or mileage. A running timer keeps its job when you change the selection. In **History**, open an older work entry or trip and change **Assigned job** to include it in that job’s reports.
-
-Open **Reports**, choose the job under **Report for**, then set the dates and choose **Export Invoice**. The workbook opens to **Invoice** and includes the timesheet behind it. The amount due is the job’s combined working time multiplied by its hourly rate, rounded to cents. Excel recalculates when the rate or linked timesheet hours change. Mileage remains on the timesheet as a distance. If two jobs have overlapping recorded time, correct the entries before exporting.
-
-Each saved invoice keeps its client, rate and workbook for that revision. Changes to a job’s rate apply the next time you generate an invoice.
 
 ## Back up and restore
 

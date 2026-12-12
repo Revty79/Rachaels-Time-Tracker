@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'app_info.dart';
 import 'app_lock.dart';
 import 'backup_ui.dart';
-import 'job_ui.dart';
 import 'practice.dart';
 import 'report_ui.dart';
 import 'schedule_ui.dart';
@@ -12,7 +10,7 @@ import 'store.dart';
 import 'work.dart';
 import 'work_ui.dart';
 
-const version = '1.2.0';
+const version = '1.0.2';
 const destinations = ['Home', 'Schedule', 'History', 'Reports', 'Settings'];
 const weekdayNames = [
   'Monday',
@@ -69,7 +67,7 @@ class _TimeclockState extends State<Timeclock> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: appName,
+    title: "Rachael's Timeclock",
     debugShowCheckedModeBanner: false,
     builder: (context, child) =>
         LockGate(open: _opening, child: child ?? const SizedBox()),
@@ -405,16 +403,6 @@ class _WorkspaceState extends State<Workspace> {
         onPressed: () => Navigator.push(
           context,
           MaterialPageRoute<void>(
-            builder: (_) => JobsPage(store: widget.store),
-          ),
-        ),
-        icon: const Icon(Icons.work_outline),
-        label: const Text('Jobs and rates'),
-      ),
-      OutlinedButton.icon(
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
             builder: (_) => SavedDescriptions(store: widget.store),
           ),
         ),
@@ -457,7 +445,7 @@ class _WorkspaceState extends State<Workspace> {
       TextButton(
         onPressed: () => showLicensePage(
           context: context,
-          applicationName: appName,
+          applicationName: "Rachael's Timeclock",
           applicationVersion: version,
         ),
         child: const Text('Open-source licenses'),
@@ -509,9 +497,9 @@ Future<void> showHelp(
         'History' =>
           'Choose a date and tap an entry to edit its notes or correct the time. Work with start and end times that overlap is counted once.',
         'Reports' =>
-          'Choose the first and last dates to include in your timesheet.',
+          'Check the two-week dates that apply to your current report.',
         'Schedule' =>
-          'Choose a day, then add or edit a shift. Start Scheduling Work tracks the time you spend scheduling. Shifts show planned hours.',
+          'Choose a day, then add or edit a caregiver shift. Start Scheduling Work tracks the time you spend scheduling. Shifts show planned caregiver hours.',
         _ =>
           'Edit your name, pay period dates and preferences here. Open practice mode to learn using separate records.',
       }),
@@ -600,7 +588,9 @@ class _SetupState extends State<Setup> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.editing ? 'Edit settings' : appName)),
+    appBar: AppBar(
+      title: Text(widget.editing ? 'Edit settings' : "Rachael’s Timeclock"),
+    ),
     body: Form(
       key: key,
       child: PageList(
@@ -653,7 +643,10 @@ class _SetupState extends State<Setup> {
         initialValue: draft.employee,
         textCapitalization: TextCapitalization.words,
         maxLength: 100,
-        decoration: const InputDecoration(labelText: 'Your name'),
+        decoration: const InputDecoration(
+          labelText: 'Employee name',
+          hintText: 'For example, Rachael Smith',
+        ),
         onChanged: (text) => change('employee', text.trim()),
         validator: (text) => text == null || text.trim().isEmpty
             ? 'Enter your name to continue.'

@@ -1,7 +1,6 @@
 """Verify Dart-generated sample workbooks with a separate Excel reader."""
 from collections import Counter
 from datetime import datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -106,31 +105,6 @@ def main():
         assert period_total[6] == 4.2
         assert totals(custom["Supporting work"], "Pay-period total")[8:11] == [period_total[2], period_total[3], period_total[6]]
         print("PASS: exact December 16–31 workbook dates, last-day activity and supporting totals.")
-    invoice_path = output / "invoice.xlsx"
-    if invoice_path.exists():
-        invoice, formulas = load(invoice_path, ["Invoice", "Timesheet", "Activity summary"])
-        sheet = invoice["Invoice"]
-        assert totals(sheet, "Bill to")[2] == "Acme Studio"
-        assert totals(sheet, "Job")[2] == "Design"
-        period = totals(sheet, "Service period begins")
-        assert period[2] == datetime(2026, 11, 30)
-        assert period[4] == datetime(2026, 12, 1)
-        line = totals(sheet, "Contract services")
-        duration, rate, amount = line[2:5]
-        assert (duration, rate, amount) == (timedelta(minutes=45), 27.50, 20.63)
-        assert Decimal(str(amount)) == (
-            Decimal(duration.total_seconds()) * Decimal(str(rate)) / 3600
-        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        assert totals(invoice["Timesheet"], "Pay-period total")[4] == duration
-        assert totals(invoice["Timesheet"], "Pay-period total")[6] == 1.25
-        assert totals(formulas["Invoice"], "Contract services")[2].startswith("=Timesheet!E")
-        assert "ROUND(" in totals(formulas["Invoice"], "Contract services")[4]
-        assert all(
-            other not in str(cell.value)
-            for other in ("General employer", "Bright Work", "Research")
-            for tab in invoice for row in tab for cell in row
-        )
-        print("PASS: invoice client, exact dates, job hours, live formulas and cent rounding.")
     print("PASS: workbook structure, formulas, 14 daily figures, week totals, time precision, mileage and supporting detail.")
 
 
