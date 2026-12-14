@@ -4,19 +4,23 @@ An offline Flutter app for recording personal work time and business mileage, pl
 
 The local `release/` folder holds the built packages. GitHub Release attachments are uploaded separately. Use these packages to update an existing installation of Rachael’s Timeclock.
 
+## Updating to 1.0.7
+
+Make a private backup in **Settings → Backup and restore** before updating. Install over the existing Android app or use the same Windows account. The first upgrade saves a second copy and applies Rachael’s one-time verification through December 13, 2026. Check the counts and totals under **Backup and restore**. [Read the upgrade, recovery and test report](docs/COMPLETION_1.0.7.md) before installing. Keep the existing app data in place. This build is for Rachael’s Timeclock only.
+
 ## Install the Android acceptance build
 
-Open the signed APK in the `release/` folder on an Android device running Android 7.0 or later. Allow installation from the app you used to open the file if Android asks. Open **Rachael’s Timeclock** and follow setup. Keep a backup before uninstalling the app or replacing a build with one signed by a different key.
+Open the signed APK in the `release/` folder on an Android device running Android 7.0 or later. Allow installation from the app you used to open the file if Android asks. On an existing installation, choose **Update**. Stop if asked to uninstall or if an existing user is unexpectedly shown initial setup. Keep app storage intact.
 
 For a USB-connected test device, install with:
 
 ```powershell
-adb install -r release/Rachaels_Timeclock_1.0.6_Android.apk
+adb install -r release/Rachaels_Timeclock_1.0.7_Android.apk
 ```
 
 ## Open the portable Windows build
 
-Extract all of `release/Rachaels_Timeclock_1.0.6_Windows_x64.zip`, then double-click `RachaelsTimeclock.exe` in the extracted folder. Keep its DLLs and `data` folder beside it. Windows stores actual and Practice Mode records in separate SQLite files under `%LOCALAPPDATA%\RachaelsTimeclock`. Use **Settings → Backup and restore** to move records to another computer.
+Extract all of `release/Rachaels_Timeclock_1.0.7_Windows_x64.zip`, then double-click `RachaelsTimeclock.exe` in the extracted folder. Keep its DLLs and `data` folder beside it. Windows stores actual and Practice Mode records in separate SQLite files under `%LOCALAPPDATA%\RachaelsTimeclock`. Use **Settings → Backup and restore** to move records to another computer.
 
 ## Build from source
 

@@ -18,6 +18,14 @@ Try **Learn with practice records**, or open **Help and learning** from Settings
 - Open **History**, select a date, and tap an item to correct it or add notes. Clock-in and clock-out notes can be edited separately. Use the standard phone keyboard microphone if your device offers it. Leave out names or details about clients and the contents of messages.
 - Use **Review My Day** to check your sessions, notes, communications and mileage. The final step previews what will count. **Complete review** accepts the date’s pending entries together, keeps any recorded overlap adjustments, and updates the total. Check durations without an overlap choice before accepting them because they count in full. Entries with missing or invalid times can be corrected from the final step. You can also select a date in **History** and tap **Review this day**.
 
+### What needs attention
+
+**Accepted** means you have verified the entry. For a duration, choose **Already included**, **Outside recorded time**, or **Partially included** to say how much to count. A later clock-out leaves that choice alone. If a newly added session covers time that was previously separate, use **Edit** to adjust that duration.
+
+**Needs review** keeps an entry out of working time until you resolve it. Open an activity and choose **Accept** to use its saved allocation, or **Edit** to correct it. A duration with no allocation counts in full on acceptance. Choose **Needs review** to return an accepted entry to the list. **Delete** asks for confirmation and keeps the correction history.
+
+Home shows the date of each unresolved activity, including earlier days. **Reviewed today** applies to today. Optional summaries are under **Today’s activity**. Schedule and pay-period reminders have their own actions.
+
 ## Build a caregiver schedule
 
 Open **Schedule → Caregivers** and add a display name and color. Select a date, tap **Add shift**, and choose times and a caregiver. A shift ending earlier on the clock than it starts continues into the next day. Unassigned shifts remain visible. If you repeat shifts or copy a week, read the preview before saving. Copies of shifts assigned to inactive caregivers appear as unassigned. An overnight shift contributes planned hours on each day it touches. Tap a saved shift to reassign, change, copy or cancel it.
@@ -37,6 +45,8 @@ Choose **Email or Share Timesheet** and select your email app if it appears. The
 Once you have sent it, choose **Mark as Submitted**. To make changes after submission, reopen the period and generate a revision. The original can still be opened from Reports.
 
 ## Back up and restore
+
+After updating to 1.0.7, **Settings → Backup and restore** shows how many activities were accepted and how much working time was credited before and after the update. **Save the pre-update backup** exports the original records. Keep this file private. A restore replaces the current records. Save a separate copy of current work before restoring anything.
 
 1. Open **Settings → Backup and restore → Create backup**.
 2. Save the file somewhere you can access if your phone is lost. Backups are unencrypted and can contain private notes and reports.
