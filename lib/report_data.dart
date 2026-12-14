@@ -155,7 +155,11 @@ class ReportSnapshot {
             : stop ~/ 1000 - start ~/ 1000;
         final credited = allocations[row['id']]?[index] ?? 0;
         final estimate = row['unit_estimate'] as int?;
-        final status = ongoing(row)
+        // Older archived snapshots could retain a denied row. Zero credit
+        // alone does not mean that its time was already counted elsewhere.
+        final status = reviewState(row) == 'denied'
+            ? 'Denied'
+            : ongoing(row)
             ? 'In progress'
             : needsTimeReview(row)
             ? 'Needs review'

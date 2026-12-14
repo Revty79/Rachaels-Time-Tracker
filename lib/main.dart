@@ -10,7 +10,7 @@ import 'store.dart';
 import 'work.dart';
 import 'work_ui.dart';
 
-const version = '1.0.7';
+const version = '1.0.8';
 const destinations = ['Home', 'Schedule', 'History', 'Reports', 'Settings'];
 const weekdayNames = [
   'Monday',

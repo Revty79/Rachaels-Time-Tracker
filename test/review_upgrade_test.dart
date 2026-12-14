@@ -292,6 +292,127 @@ void main() {
   );
 
   test(
+    'a failure after writing the receipt rolls back the entire upgrade',
+    () async {
+      final old = await seed();
+      final file = old.path;
+      final original = await BackupData.capture(old, false, schema: 7);
+      await old.close();
+      var reachedReceipt = false;
+      await expectLater(
+        databaseFactoryFfi.openDatabase(
+          file,
+          options: OpenDatabaseOptions(
+            version: Store.schemaVersion,
+            onUpgrade: (db, from, to) async {
+              await Store.migrate(db, from, to);
+              final receipt = (await db.query('review_upgrade')).single;
+              final bytes = await File(
+                path.join(folder.path, receipt['backup_name'] as String),
+              ).readAsBytes();
+              expect(
+                BackupData.decode(bytes, practice: false).tables,
+                original.tables,
+              );
+              expect(receipt['corrected'], 5);
+              reachedReceipt = true;
+              throw const FormatException('Interrupted before commit');
+            },
+          ),
+        ),
+        throwsFormatException,
+      );
+      expect(reachedReceipt, isTrue);
+      final check = await databaseFactoryFfi.openDatabase(file);
+      expect(await check.getVersion(), 7);
+      expect(
+        await check.rawQuery(
+          "SELECT name FROM sqlite_master WHERE name='review_upgrade'",
+        ),
+        isEmpty,
+      );
+      expect(
+        (await BackupData.capture(check, false, schema: 7)).tables,
+        original.tables,
+      );
+      await check.close();
+      final retry = await open();
+      addTearDown(retry.db.close);
+      expect((await retry.db.query('review_upgrade')).single['corrected'], 5);
+      expect(await retry.db.query('corrections'), hasLength(6));
+    },
+  );
+
+  test(
+    'fresh install and two portable restores never repair backdated work',
+    () async {
+      var store = await open();
+      addTearDown(() => store.db.close());
+      expect(await store.db.query('review_upgrade'), isEmpty);
+      expect(
+        folder.listSync().where((f) => f.path.endsWith('.rtbak')),
+        isEmpty,
+      );
+      final priorDay = daysAfter(day, -10);
+      final id = await store.saveWork({
+        'kind': 'manual',
+        'zone': 'offset:0',
+        'local_day': dayKey(priorDay),
+        'category': 'Other work',
+        'seconds': 300,
+        'classification': 'review',
+      });
+      final backups = Backups(store);
+      final saved = await backups.create();
+      final first = await store.recordById('work', id);
+      await store.setNeedsReview(first, false);
+      final accepted = await store.recordById('work', id);
+      expect(accepted['review_status'], 'accepted');
+      await backups.restore(await backups.inspect(saved));
+      await store.db.close();
+      store = await open();
+      expect(await store.workRecords(), [first]);
+      expect((await store.workRecords()).single['review_status'], 'pending');
+      expect(await store.db.query('review_upgrade'), isEmpty);
+      final recovery = Backups(store);
+      final safety = await File(recovery.safetyPath).readAsBytes();
+      await recovery.restore(await recovery.inspect(safety));
+      await store.db.close();
+      store = await open();
+      expect(await store.workRecords(), [accepted]);
+      expect(await store.db.query('review_upgrade'), isEmpty);
+      expect(
+        calculate(
+          await store.workRecords(),
+          priorDay,
+          1,
+          stamp,
+        ).single.combined,
+        300,
+      );
+    },
+  );
+
+  test('archived denied work is never described as already included', () async {
+    // 1.0.6 could archive a non-deleted denied row with zero credit.
+    final old = await seed();
+    final denied = (await old.query('work', where: "id = 'denied'")).single;
+    await old.close();
+    final snapshot = ReportSnapshot({
+      'first': dayKey(day),
+      'last': dayKey(day),
+      'work': [denied],
+      'mileage': [],
+      'allocated': <String, List<int>>{},
+    });
+    final detail = snapshot.detailRows().single;
+    expect(detail['status'], 'Denied');
+    expect(detail['actual'], 0);
+    expect(detail['estimated'], 0);
+    expect(snapshot.work.single, denied);
+  });
+
+  test(
     'practice records get the schema but no personal verification',
     () async {
       final old = await seed(practice: true);
