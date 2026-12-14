@@ -46,7 +46,7 @@ Once you have sent it, choose **Mark as Submitted**. To make changes after submi
 
 ## Back up and restore
 
-After updating to 1.0.7, **Settings → Backup and restore** shows how many activities were accepted and how much working time was credited before and after the update. **Save the pre-update backup** exports the original records. Keep this file private. A restore replaces the current records. Save a separate copy of current work before restoring anything.
+After updating from 1.0.6 to 1.0.8, **Settings → Backup and restore** shows how many activities were accepted and how much working time was credited before and after the update. **Save the pre-update backup** exports the original records. Keep this file private. A restore replaces the current records. Save a separate copy of current work before restoring anything.
 
 1. Open **Settings → Backup and restore → Create backup**.
 2. Save the file somewhere you can access if your phone is lost. Backups are unencrypted and can contain private notes and reports.

@@ -1,5 +1,7 @@
 # Rachael’s Timeclock 1.0.7 · Review repair and upgrade report
 
+**Superseded for installation.** Use [1.0.8 and the final verification report](FINAL_VERIFICATION_1.0.8.md). This page records the earlier investigation and 1.0.7 test results.
+
 December 13, 2026 · Build 13 · SQLite schema 9 · Local source commit `8582700ce43c3e8a11d65c2e8b2296fc0c353e86` on `main`, based on 1.0.6 at `68ebea4`.
 
 **All test records were synthetic.** Neither Rachael’s phone nor her live database was accessed. The actual number corrected and change in working time will be available on her device in **Settings → Backup and restore** after the first upgrade. The test results below describe the test installations only.
