@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:sqflite/sqflite.dart';
 
 import 'calendar.dart';
@@ -33,7 +34,8 @@ extension Activities on Store {
 
   Future<RowData?> activeTask() async => (await db.query(
     'work',
-    where: "kind = 'task' AND end_at IS NULL AND deleted = 0",
+    where:
+        "kind = 'task' AND start_at IS NOT NULL AND end_at IS NULL AND $activeWorkSql",
   )).firstOrNull;
 
   Future<RowData> stopTask(Moment now) async {
@@ -51,6 +53,7 @@ extension Activities on Store {
           'end_zone': now.zone,
           'end_offset': offsetAt(now.at, now.zone),
           'seconds': 0,
+          'review_status': 'pending',
           'issue': clockDrift,
           'updated_at': now.at,
         }),
@@ -77,6 +80,28 @@ extension Activities on Store {
     await removeRecord('work', row);
   }
 
+  Future<void> setNeedsReview(RowData row, bool pending, {int? now}) async {
+    if (!activeWork(row) || ongoing(row)) {
+      throw const FormatException(
+        'Open a finished activity to change its status.',
+      );
+    }
+    if (needsTimeReview(row) == pending) return;
+    final instant = now ?? DateTime.now().millisecondsSinceEpoch;
+    final updated = pending
+        ? {...row, 'review_status': 'pending'}
+        : timeReadyToAccept([row], instant)[row['id']];
+    if (updated == null) {
+      throw const FormatException(
+        'Edit the time or duration before accepting this entry.',
+      );
+    }
+    await db.transaction(
+      (txn) =>
+          changeRecord(txn, 'work', row, {...updated, 'updated_at': instant}),
+    );
+  }
+
   Future<bool> reviewedDay(
     DateTime day,
     List<RowData> work,
@@ -98,9 +123,15 @@ extension Activities on Store {
     final instant = now ?? DateTime.now().millisecondsSinceEpoch;
     final expected = reviewFingerprint(day, work, mileage, now: instant);
     return db.transaction((txn) async {
-      var current = await txn.query('work', where: 'deleted = 0');
+      var current = await txn.query('work', where: activeWorkSql);
       final trips = await txn.query('mileage', where: 'deleted = 0');
-      if (expected != reviewFingerprint(day, current, trips, now: instant)) {
+      final reviewed = {for (final row in work) row['id']: row};
+      if (expected != reviewFingerprint(day, current, trips, now: instant) ||
+          current.any(
+            (row) =>
+                appliesToDay(row, day, instant) &&
+                !mapEquals(row, reviewed[row['id']]),
+          )) {
         throw const FormatException(
           'These records changed. Check the updated totals and try again.',
         );
@@ -117,16 +148,29 @@ extension Activities on Store {
             });
           }
         }
-        current = await txn.query('work', where: 'deleted = 0');
+        current = await txn.query('work', where: activeWorkSql);
       }
-      await txn.insert('learning', {
-        'name': 'daily-${dayKey(day)}',
-        'value': reviewFingerprint(day, current, trips, now: instant),
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-      return (
-        accepted: accepted.length,
-        remaining: pending.length - accepted.length,
-      );
+      final remaining = pendingTimeForDay(day, current, instant).length;
+      if (remaining != pending.length - accepted.length) {
+        throw const FormatException('The saved review could not be verified.');
+      }
+      final name = 'daily-${dayKey(day)}';
+      if (remaining == 0) {
+        final value = reviewFingerprint(day, current, trips, now: instant);
+        await txn.insert('learning', {
+          'name': name,
+          'value': value,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        if ((await txn.query(
+              'learning',
+              where: 'name = ?',
+              whereArgs: [name],
+            )).singleOrNull?['value'] !=
+            value) {
+          throw const FormatException('Review completion could not be saved.');
+        }
+      }
+      return (accepted: accepted.length, remaining: remaining);
     });
   }
 }
@@ -135,21 +179,18 @@ Iterable<RowData> pendingTimeForDay(
   DateTime day,
   List<RowData> work,
   int now,
-) => work.where(
-  (row) =>
-      row['deleted'] != 1 &&
-      needsTimeReview(row) &&
-      appliesToDay(row, day, now),
-);
+) => work.where((row) => needsTimeReview(row) && appliesToDay(row, day, now));
 
 Map<String, RowData> timeReadyToAccept(Iterable<RowData> pending, int now) => {
   for (final row in pending)
-    if (_acceptedClassification(row, now) case final classification?)
-      row['id'] as String: {
-        ...row,
-        'classification': classification,
-        'issue': null,
-      },
+    if (needsTimeReview(row))
+      if (_acceptedClassification(row, now) case final classification?)
+        row['id'] as String: {
+          ...row,
+          'classification': classification,
+          'review_status': 'accepted',
+          'issue': null,
+        },
 };
 
 String? _acceptedClassification(RowData row, int now) {
@@ -161,7 +202,7 @@ String? _acceptedClassification(RowData row, int now) {
   final seconds = row['seconds'] as int?;
   if (end != null || seconds == null || seconds <= 0) return null;
   final extra = row['extra_seconds'] as int?;
-  // The overlap check preserves the recorded extra time when it flags a partial entry.
+  // Legacy overlap warnings kept extra_seconds even when the choice was lost.
   final validExtra = extra != null && extra > 0 && extra < seconds;
   return switch (row['classification']) {
     'included' => 'included',
@@ -181,7 +222,7 @@ String reviewFingerprint(
   final instant = now ?? DateTime.now().millisecondsSinceEpoch;
   final parts = [
     for (final row in work)
-      if (appliesToDay(row, day, instant))
+      if (activeWork(row) && appliesToDay(row, day, instant))
         '${row['id']}:${row['updated_at']}:${row['end_at']}',
     for (final row in mileage)
       if (row['local_day'] == dayKey(day)) '${row['id']}:${row['updated_at']}',
@@ -192,6 +233,7 @@ String reviewFingerprint(
 class ActivityTotals {
   ActivityTotals(List<RowData> rows) {
     for (final row in rows) {
+      if (!activeWork(row)) continue;
       final kind = row['kind'] as String;
       final seconds = row['seconds'] as int? ?? 0;
       counts[kind] = (counts[kind] ?? 0) + (row['quantity'] as int? ?? 1);

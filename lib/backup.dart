@@ -30,25 +30,39 @@ const backupTables = [
 ];
 
 class BackupData {
-  const BackupData(this.tables, this.practice, this.createdAt);
+  const BackupData(
+    this.tables,
+    this.practice,
+    this.createdAt, {
+    this.schema = Store.schemaVersion,
+  });
+  final int schema;
   final Map<String, List<RowData>> tables;
   final bool practice;
   final int createdAt;
 
-  static Future<BackupData> capture(DatabaseExecutor db, bool practice) async =>
-      BackupData(
-        {
-          for (final name in backupTables)
-            name: await db.query(name, orderBy: 'rowid'),
-        },
-        practice,
-        DateTime.now().millisecondsSinceEpoch,
-      );
+  static Future<BackupData> capture(
+    DatabaseExecutor db,
+    bool practice, {
+    int schema = Store.schemaVersion,
+  }) async => BackupData(
+    {
+      for (final name in backupTables)
+        // Android can cache SELECT * column names across ALTER TABLE.
+        // Never reuse a pre-upgrade statement for the new work schema.
+        name: schema < 9 && name == 'work'
+            ? await db.rawQuery('SELECT work.* FROM work ORDER BY rowid')
+            : await db.query(name, orderBy: 'rowid'),
+    },
+    practice,
+    DateTime.now().millisecondsSinceEpoch,
+    schema: schema,
+  );
 
   Uint8List encode() {
     final payload = jsonEncode({
       'format': 'rachaels-timeclock-backup',
-      'schema': Store.schemaVersion,
+      'schema': schema,
       'practice': practice,
       'created_at': createdAt,
       'tables': {
@@ -97,7 +111,7 @@ class BackupData {
     final decoded = jsonDecode(payload);
     if (decoded is! Map ||
         decoded['format'] != 'rachaels-timeclock-backup' ||
-        ![6, Store.schemaVersion].contains(decoded['schema'])) {
+        ![6, 7, Store.schemaVersion].contains(decoded['schema'])) {
       throw const FormatException(
         'This backup needs a compatible app version.',
       );
@@ -146,7 +160,12 @@ class BackupData {
         }
       }
     }
-    return BackupData(records, practice, created);
+    return BackupData(
+      records,
+      practice,
+      created,
+      schema: decoded['schema'] as int,
+    );
   }
 
   Future<void> check(DatabaseExecutor db) async {
@@ -191,6 +210,16 @@ class BackupData {
               );
             }
           }
+        }
+        if (entry.key == 'work' &&
+            schema >= 9 &&
+            (legacyReviewStatus(row) == 'denied' &&
+                    reviewState(row) != 'denied' ||
+                reviewState(row) == 'accepted' &&
+                    row['classification'] == 'review')) {
+          throw const FormatException(
+            'A work record has conflicting review information.',
+          );
         }
         if (row['zone'] case final String zone) localAt(0, zone);
         if (row['end_zone'] case final String zone) localAt(0, zone);
@@ -243,7 +272,15 @@ class Backups {
 
   Future<BackupData> inspect(Uint8List bytes) async {
     try {
-      final data = BackupData.decode(bytes, practice: store.practice);
+      var data = BackupData.decode(bytes, practice: store.practice);
+      // Restoring a historical backup must reproduce its original pending rows.
+      // The one-time acceptance is exclusively a database upgrade operation.
+      if (data.schema < 9) {
+        for (final row in data.tables['work']!) {
+          row['review_status'] = legacyReviewStatus(row);
+        }
+        data = BackupData(data.tables, data.practice, data.createdAt);
+      }
       await data.check(store.db);
       return data;
     } on FormatException catch (error) {

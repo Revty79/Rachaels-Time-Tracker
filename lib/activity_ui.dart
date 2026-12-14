@@ -85,8 +85,9 @@ class _CommunicationEditorState extends State<CommunicationEditor> {
   late bool estimated = widget.original == null
       ? widget.estimates.containsKey(kind)
       : widget.original!['unit_estimate'] != null;
-  late String classification =
-      widget.original?['classification'] as String? ?? 'review';
+  late String classification = durationChoice(widget.original);
+  late bool timedPending =
+      widget.original != null && needsTimeReview(widget.original!);
   late int? from = widget.original?['start_at'] as int?;
   late int? to = widget.original?['end_at'] as int?;
   late bool timed = from != null;
@@ -158,7 +159,8 @@ class _CommunicationEditorState extends State<CommunicationEditor> {
       final outsideCount = estimated && classification == 'partial'
           ? int.tryParse(extra)
           : null;
-      if (estimated &&
+      if (!timed &&
+          estimated &&
           classification == 'partial' &&
           (outsideCount == null || outsideCount < 1 || outsideCount >= count)) {
         throw const FormatException(
@@ -170,25 +172,29 @@ class _CommunicationEditorState extends State<CommunicationEditor> {
           : estimated
           ? extraOrZero(outsideCount, estimate)
           : parseMinutes(extra);
-      final id = await widget.store.saveWork({
-        'kind': kind,
-        'zone': zone,
-        'end_zone': zone,
-        'local_day': dayKey(day),
-        'start_at': timed ? from : null,
-        'end_at': timed ? to : null,
-        'start_offset': timed ? offsetAt(from!, zone) : null,
-        'end_offset': timed ? offsetAt(to!, zone) : null,
-        'quantity': count,
-        'seconds': seconds,
-        'unit_estimate': estimated ? estimate : null,
-        'applied_estimate': estimate > 0 ? estimate : null,
-        'classification': timed ? 'interval' : classification,
-        'extra_seconds': extraSeconds,
-        'category': 'Other work',
-        'note': note.trim(),
-        'issue': null,
-      }, original: widget.original);
+      final id = await widget.store.saveWork(
+        {
+          'kind': kind,
+          'zone': zone,
+          'end_zone': zone,
+          'local_day': dayKey(day),
+          'start_at': timed ? from : null,
+          'end_at': timed ? to : null,
+          'start_offset': timed ? offsetAt(from!, zone) : null,
+          'end_offset': timed ? offsetAt(to!, zone) : null,
+          'quantity': count,
+          'seconds': seconds,
+          'unit_estimate': estimated ? estimate : null,
+          'applied_estimate': estimate > 0 ? estimate : null,
+          'classification': timed ? 'interval' : classification,
+          'extra_seconds': extraSeconds,
+          'category': 'Other work',
+          'note': note.trim(),
+          'issue': null,
+        },
+        original: widget.original,
+        pending: timed ? timedPending : classification == 'review',
+      );
       if (mounted) Navigator.pop(context, id);
     } catch (exception) {
       if (mounted) setState(() => error = errorText(exception));
@@ -269,6 +275,10 @@ class _CommunicationEditorState extends State<CommunicationEditor> {
               onChanged: (value) => setState(() => timed = value),
             ),
           if (timed) ...[
+            TimedReviewField(
+              pending: timedPending,
+              onChanged: (value) => setState(() => timedPending = value),
+            ),
             for (final item in {true: from, false: to}.entries)
               OutlinedButton.icon(
                 icon: const Icon(Icons.schedule),

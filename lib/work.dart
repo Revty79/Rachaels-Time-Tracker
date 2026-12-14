@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:sqflite/sqflite.dart';
@@ -150,20 +151,20 @@ class Moment {
 extension WorkRecords on Store {
   Future<List<RowData>> workRecords() => db.query(
     'work',
-    where: 'deleted = 0',
+    where: activeWorkSql,
     orderBy: 'local_day DESC, created_at DESC',
   );
 
   Future<RowData?> activeClock() async => (await db.query(
     'work',
-    where: "kind = 'clock' AND end_at IS NULL AND deleted = 0",
+    where: "kind = 'clock' AND end_at IS NULL AND $activeWorkSql",
   )).firstOrNull;
 
   Future<void> clockIn(Moment now, {String note = ''}) async {
     await db.transaction((txn) async {
       final active = await txn.query(
         'work',
-        where: "kind = 'clock' AND end_at IS NULL AND deleted = 0",
+        where: "kind = 'clock' AND end_at IS NULL AND $activeWorkSql",
       );
       if (active.isNotEmpty) {
         throw const FormatException('You are already clocked in.');
@@ -177,6 +178,7 @@ extension WorkRecords on Store {
         'start_offset': offsetAt(now.at, now.zone),
         'end_zone': now.zone,
         'classification': 'interval',
+        'review_status': 'accepted',
         'category': workCategories.first,
         'start_note': note,
         'boot_count': now.boot,
@@ -190,7 +192,7 @@ extension WorkRecords on Store {
   Future<String> clockOut(Moment now) async => db.transaction((txn) async {
     final active = (await txn.query(
       'work',
-      where: "kind = 'clock' AND end_at IS NULL AND deleted = 0",
+      where: "kind = 'clock' AND end_at IS NULL AND $activeWorkSql",
     )).firstOrNull;
     if (active == null) {
       throw const FormatException('You are already clocked out.');
@@ -205,15 +207,19 @@ extension WorkRecords on Store {
       'end_zone': now.zone,
       'seconds': math.max(0, elapsed ~/ 1000),
       'issue': issue,
+      'review_status': issue == null ? 'accepted' : 'pending',
       'updated_at': now.at,
     };
-    await txn.update(
+    final count = await txn.update(
       'work',
       updated,
       where: 'id = ?',
       whereArgs: [active['id']],
     );
-    if (elapsed > 0) await _flagOverlaps(txn, updated, active);
+
+    if (count != 1) {
+      throw const FormatException('The clock-out could not be saved.');
+    }
     return active['id'] as String;
   });
 
@@ -260,7 +266,14 @@ extension WorkRecords on Store {
     whereArgs: [description],
   );
 
-  Future<String> saveWork(RowData changes, {RowData? original}) async {
+  Future<String> saveWork(
+    RowData changes, {
+    RowData? original,
+    bool? pending,
+  }) async {
+    if (original != null && !activeWork(original)) {
+      throw const FormatException('This record is no longer active.');
+    }
     final start = changes['start_at'] as int?;
     final end = changes['end_at'] as int?;
     final seconds = changes['seconds'] as int?;
@@ -280,8 +293,29 @@ extension WorkRecords on Store {
         'Enter a positive duration or an end time after the start.',
       );
     }
-    final classification = changes['classification'];
-    final extra = changes['extra_seconds'] as int?;
+    // Returning an entry to review keeps the prior allocation. Changing the
+    // duration or its units requires a fresh choice when that split is stale.
+    final retainAllocation =
+        original != null &&
+        changes['classification'] == 'review' &&
+        start == null &&
+        original['start_at'] == null &&
+        seconds == original['seconds'] &&
+        changes['unit_estimate'] == original['unit_estimate'];
+    final classification = retainAllocation
+        ? original['classification']
+        : changes['classification'] ?? 'review';
+    if (start == null && !classifications.containsKey(classification) ||
+        start != null &&
+            classification != 'interval' &&
+            classification != 'review') {
+      throw const FormatException('Choose how to count this activity.');
+    }
+    final extra =
+        (retainAllocation
+                ? original['extra_seconds']
+                : changes['extra_seconds'])
+            as int?;
     if (classification == 'partial' &&
         (seconds == null || extra == null || extra <= 0 || extra >= seconds)) {
       throw const FormatException(
@@ -295,6 +329,17 @@ extension WorkRecords on Store {
         ...?original,
         ...changes,
         'id': id,
+        'deleted': 0,
+        'classification': classification,
+        'extra_seconds': extra,
+        'review_status':
+            (pending ?? (original != null && needsTimeReview(original))) ||
+                changes['classification'] == 'review' ||
+                changes['issue'] != null ||
+                classification == 'review'
+            ? 'pending'
+            : 'accepted',
+        'issue': changes['issue'],
         'updated_at': now,
         if (original == null) 'created_at': now,
         if (activeTimer &&
@@ -307,72 +352,24 @@ extension WorkRecords on Store {
       };
       if (original == null) {
         await txn.insert('work', updated);
+        final saved = (await txn.query(
+          'work',
+          where: 'id = ?',
+          whereArgs: [id],
+        )).singleOrNull;
+        if (saved == null ||
+            updated.entries.any((e) => saved[e.key] != e.value)) {
+          throw const FormatException(
+            'The saved activity could not be verified.',
+          );
+        }
       } else {
         await changeRecord(txn, 'work', original, updated);
       }
-      if (start != null &&
-          end != null &&
-          (original == null ||
-              start != original['start_at'] ||
-              end != original['end_at'])) {
-        await _flagOverlaps(txn, updated, original);
-      }
+      // An interval cannot establish where an untimed duration occurred.
+      // Only the owner of that duration can change its overlap allocation.
       return id;
     });
-  }
-
-  Future<void> _flagOverlaps(
-    Transaction txn,
-    RowData interval,
-    RowData? prior,
-  ) async {
-    if (interval['issue'] != null) return;
-    final date = DateTime.parse('${interval['local_day']}T00:00:00Z');
-    final last = civil(
-      localAt((interval['end_at'] as int) - 1, interval['zone'] as String),
-    );
-    final rows = await txn.query(
-      'work',
-      where: '''
-      id != ? AND deleted = 0 AND start_at IS NULL AND classification IN ('outside', 'partial')
-      AND local_day BETWEEN ? AND ?
-    ''',
-      whereArgs: [interval['id'], dayKey(date), dayKey(last)],
-    );
-    final oldStart = prior?['start_at'] as int?;
-    final oldEnd = prior?['end_at'] as int?;
-    final existing = await txn.query(
-      'work',
-      where:
-          'id != ? AND deleted = 0 AND issue IS NULL AND start_at < ? AND end_at > ?',
-      whereArgs: [interval['id'], interval['end_at'], interval['start_at']],
-    );
-    final covered = [
-      for (final row in existing)
-        (row['start_at'] as int, row['end_at'] as int),
-      if (oldStart != null && oldEnd != null && prior?['issue'] == null)
-        (oldStart, oldEnd),
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
-    for (final row in rows) {
-      final day = DateTime.parse('${row['local_day']}T00:00:00Z');
-      final a = midnight(day, interval['zone'] as String);
-      final b = midnight(daysAfter(day, 1), interval['zone'] as String);
-      final newStart = math.max(a, interval['start_at'] as int);
-      final newEnd = math.min(b, interval['end_at'] as int);
-      var cursor = newStart;
-      for (final (from, to) in covered) {
-        if (from > cursor || cursor >= newEnd) break;
-        cursor = math.max(cursor, to);
-      }
-      if (cursor >= newEnd) continue;
-      await changeRecord(txn, 'work', row, {
-        ...row,
-        'issue':
-            'Recorded time changed on this day. Check how much of this entry was already included.',
-        'classification': 'review',
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      });
-    }
   }
 
   Future<RowData> recordById(String table, String id) async =>
@@ -420,7 +417,9 @@ Future<void> changeRecord(
     where: 'id = ?',
     whereArgs: [key],
   )).single;
-  if (current['updated_at'] != original['updated_at'] ||
+  if ((table == 'work' &&
+          (!activeWork(current) || !mapEquals(current, original))) ||
+      current['updated_at'] != original['updated_at'] ||
       current['deleted'] != original['deleted']) {
     throw const FormatException(
       'This entry changed. Reopen it before editing.',
@@ -430,7 +429,7 @@ Future<void> changeRecord(
     (current['updated_at'] as int) + 1,
     updated['updated_at'] as int,
   );
-  await txn.update(
+  final count = await txn.update(
     table,
     {...updated, 'updated_at': marker},
     where: 'id = ?',
@@ -441,6 +440,10 @@ Future<void> changeRecord(
     where: 'id = ?',
     whereArgs: [key],
   )).single;
+  if (count != 1 ||
+      !mapEquals(next, {...current, ...updated, 'updated_at': marker})) {
+    throw const FormatException('The change could not be verified. Try again.');
+  }
   await txn.insert('corrections', {
     'id': Store.id.v4(),
     'target_id': key,
@@ -452,8 +455,27 @@ Future<void> changeRecord(
 }
 
 bool ongoing(RowData row) => row['start_at'] != null && row['end_at'] == null;
+const activeWorkSql = "deleted = 0 AND review_status != 'denied'";
+
+// Read old portable backups, immutable report snapshots and correction history.
+// Live rows always carry a review_status, independent of overlap and issue text.
+String legacyReviewStatus(RowData row) {
+  final choice = (row['classification'] as String?)?.trim().toLowerCase();
+  if (const {'denied', 'rejected', 'deleted'}.contains(choice)) return 'denied';
+  return row['issue'] != null || choice == 'review' ? 'pending' : 'accepted';
+}
+
+String reviewState(RowData row) =>
+    row['review_status'] as String? ?? legacyReviewStatus(row);
+bool activeWork(RowData row) =>
+    row['deleted'] != 1 && reviewState(row) != 'denied';
 bool needsTimeReview(RowData row) =>
-    row['issue'] != null || row['classification'] == 'review';
+    activeWork(row) && reviewState(row) == 'pending';
+String reviewLabel(RowData row) => switch (reviewState(row)) {
+  'pending' => 'Needs review',
+  'denied' => 'Denied',
+  _ => 'Accepted',
+};
 
 bool appliesToDay(RowData row, DateTime day, int now) {
   final from = row['start_at'] as int?;
@@ -480,6 +502,37 @@ class DayTotals {
   int get combined => actual + estimated;
 }
 
+int durationCredit(RowData row) => switch (row['classification']) {
+  'outside' => row['seconds'] as int,
+  'partial' => row['extra_seconds'] as int,
+  _ => 0,
+};
+
+// Both daily allocation and the upgrade reconciliation use this interval union.
+Iterable<(RowData, int, int)> creditedIntervals(
+  List<RowData> intervals,
+  int now,
+) sync* {
+  intervals.sort((a, b) {
+    final byTime = (a['start_at'] as int).compareTo(b['start_at'] as int);
+    if (byTime != 0) return byTime;
+    final byPriority = (a['kind'] == 'clock' ? 0 : 1).compareTo(
+      b['kind'] == 'clock' ? 0 : 1,
+    );
+    return byPriority == 0
+        ? (a['id'] as String).compareTo(b['id'] as String)
+        : byPriority;
+  });
+  var coveredUntil = -1 << 62;
+  for (final row in intervals) {
+    final from = math.max(coveredUntil, row['start_at'] as int);
+    final to = row['end_at'] as int? ?? now;
+    if (from >= to) continue;
+    coveredUntil = to;
+    yield (row, from, to);
+  }
+}
+
 List<DayTotals> calculate(
   List<RowData> rows,
   DateTime start,
@@ -494,7 +547,7 @@ List<DayTotals> calculate(
   final active = List<int>.filled(days, 0);
   final intervals = <RowData>[];
   for (final row in rows) {
-    if (row['deleted'] == 1) continue;
+    if (!activeWork(row)) continue;
     final needsReview = needsTimeReview(row);
     if (row['start_at'] != null && !needsReview) intervals.add(row);
     for (var index = 0; index < days; index++) {
@@ -505,11 +558,7 @@ List<DayTotals> calculate(
         review[index]++;
       } else if (row['start_at'] == null) {
         final total = row['seconds'] as int;
-        final extra = switch (row['classification']) {
-          'outside' => total,
-          'partial' => row['extra_seconds'] as int,
-          _ => 0,
-        };
+        final extra = durationCredit(row);
         if (credited != null && extra > 0) {
           (credited[row['id'] as String] ??= List<int>.filled(
             days,
@@ -525,23 +574,8 @@ List<DayTotals> calculate(
       }
     }
   }
-  intervals.sort((a, b) {
-    final byTime = (a['start_at'] as int).compareTo(b['start_at'] as int);
-    if (byTime != 0) return byTime;
-    final byPriority = (a['kind'] == 'clock' ? 0 : 1).compareTo(
-      b['kind'] == 'clock' ? 0 : 1,
-    );
-    return byPriority == 0
-        ? (a['id'] as String).compareTo(b['id'] as String)
-        : byPriority;
-  });
-  var coveredUntil = -1 << 62;
   final intervalSeconds = List<int>.filled(days, 0);
-  for (final row in intervals) {
-    final from = math.max(coveredUntil, row['start_at'] as int);
-    final to = row['end_at'] as int? ?? now;
-    if (from >= to) continue;
-    coveredUntil = to;
+  for (final (row, from, to) in creditedIntervals(intervals, now)) {
     final zone = row['zone'] as String;
     for (var index = 0; index < days; index++) {
       final date = daysAfter(start, index);

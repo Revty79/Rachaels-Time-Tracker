@@ -232,7 +232,7 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
                 ? failedOpen
                       ? const Center(
                           child: Text(
-                            'Your records could not be opened. Try reopening the app.',
+                            'Your records could not be opened. Keep the app and its data. Check free space for the update backup, then close and reopen the app.',
                           ),
                         )
                       : PageList(

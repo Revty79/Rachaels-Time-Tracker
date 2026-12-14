@@ -48,6 +48,7 @@ class _ReportPageState extends State<ReportPage> {
       data = load();
     });
   }
+
   void choose(PayPeriod selected) => setState(() {
     period = selected;
     data = load();
@@ -500,10 +501,7 @@ class _ReportFlowState extends State<ReportFlow> {
               ),
             if (data.needsReview)
               for (final row in data.work.where(
-                (row) =>
-                    row['issue'] != null ||
-                    row['classification'] == 'review' ||
-                    ongoing(row),
+                (row) => needsTimeReview(row) || ongoing(row),
               ))
                 ListTile(
                   title: Text(workLabel(row)),

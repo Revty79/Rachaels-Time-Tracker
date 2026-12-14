@@ -249,7 +249,7 @@ class WorkHomeState extends State<WorkHome> {
           context,
           !active
               ? 'Clocked in. Your time is being recorded.'
-              : lastClockOut!['issue'] != null
+              : needsTimeReview(lastClockOut!)
               ? 'Clocked out. Review this session before it can count.'
               : 'Clocked out. Your session is saved.',
         );
@@ -427,7 +427,12 @@ class WorkHomeState extends State<WorkHome> {
               ),
             ),
           ),
-          if (lastClockOut case final record?) ...[
+          if (lastClockOut case final record?
+              when rows.any(
+                (row) =>
+                    row['id'] == record['id'] &&
+                    row['updated_at'] == record['updated_at'],
+              )) ...[
             Text('Work summary (optional)', style: theme.textTheme.titleLarge),
             const Text(
               'Your time is saved. Add a summary now or find this session later in History.',
@@ -749,22 +754,41 @@ String recordSummary(BuildContext context, RowData row) {
   }
 
   final summary = from == null
-      ? hours(row['seconds'] as int)
+      ? hours(row['seconds'] as int? ?? 0)
       : '${label(from, zone)} – ${end == null ? 'In progress' : label(end, row['end_zone'] as String? ?? zone)}';
   return [
     summary,
-    if (row['issue'] case final String issue)
-      issue
-    else if (classifications[row['classification']]
-        case final String classification)
-      classification,
+    if (!ongoing(row)) reviewLabel(row),
+    if (needsTimeReview(row) && row['issue'] != null) row['issue'] as String,
+    if (row['classification'] != 'review' &&
+        classifications.containsKey(row['classification']))
+      classifications[row['classification']]!,
     if ((row['note'] as String).isNotEmpty) row['note'] as String,
   ].join('\n');
 }
 
 Future<bool> showRecord(BuildContext context, Store store, RowData row) async {
+  if (!activeWork(row)) return false;
   var changed = false;
   var record = row;
+  var saving = false;
+  Future<void> resolve(BuildContext sheet, bool pending) async {
+    if (saving) return;
+    saving = true;
+    try {
+      await store.setNeedsReview(record, pending);
+      changed = true;
+      if (sheet.mounted) Navigator.pop(sheet);
+    } catch (error) {
+      if (sheet.mounted && context.mounted) {
+        Navigator.pop(sheet);
+        feedback(context, errorText(error));
+      }
+    } finally {
+      saving = false;
+    }
+  }
+
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
@@ -785,20 +809,18 @@ Future<bool> showRecord(BuildContext context, Store store, RowData row) async {
             }.entries)
               if ((record[entry.key] as String? ?? '').isNotEmpty)
                 Text('${entry.value}\n${record[entry.key]}'),
-            FilledButton.tonal(
-              onPressed: () async {
-                final saved = await editNotes(context, store, record);
-                if (saved && context.mounted) {
-                  final current = await store.recordById(
-                    'work',
-                    record['id'] as String,
-                  );
-                  changed = true;
-                  if (context.mounted) update(() => record = current);
-                }
-              },
-              child: const Text('Edit notes'),
-            ),
+            if (!ongoing(record) && needsTimeReview(record)) ...[
+              if (record['classification'] == 'review' &&
+                  record['start_at'] == null &&
+                  record['extra_seconds'] == null)
+                const Text(
+                  'Accept counts the full duration. Use Edit if some time was already included.',
+                ),
+              FilledButton(
+                onPressed: () => resolve(context, false),
+                child: const Text('Accept'),
+              ),
+            ],
             if (ongoing(record))
               FilledButton.tonal(
                 onPressed: () async {
@@ -850,18 +872,21 @@ Future<bool> showRecord(BuildContext context, Store store, RowData row) async {
                   Navigator.pop(context);
                 }
               },
-              child: Text(
-                ongoing(record) ? 'Edit session times' : 'Correct this entry',
-              ),
+              child: const Text('Edit'),
             ),
+            if (!ongoing(record) && !needsTimeReview(record))
+              FilledButton.tonal(
+                onPressed: () => resolve(context, true),
+                child: const Text('Needs review'),
+              ),
             if (!ongoing(record))
               TextButton(
                 onPressed: () async {
                   if (!await confirm(
                     context,
-                    'Remove this entry?',
+                    'Delete this entry?',
                     'It will leave your totals. The original stays in the correction history.',
-                    'Remove',
+                    'Delete',
                   )) {
                     return;
                   }
@@ -876,8 +901,23 @@ Future<bool> showRecord(BuildContext context, Store store, RowData row) async {
                     if (context.mounted) feedback(context, errorText(error));
                   }
                 },
-                child: const Text('Remove entry'),
+                child: const Text('Delete'),
               ),
+            FilledButton.tonal(
+              onPressed: () async {
+                final saved = await editNotes(context, store, record);
+                if (saved && context.mounted) {
+                  final current = await store.recordById(
+                    'work',
+                    record['id'] as String,
+                  );
+                  changed = true;
+                  if (context.mounted) update(() => record = current);
+                }
+              },
+              child: const Text('Edit notes'),
+            ),
+
             FutureBuilder(
               future: store.correctionHistory(record['id'] as String),
               builder: (context, result) =>
@@ -1066,8 +1106,9 @@ class _WorkEditorState extends State<WorkEditor> {
   late bool interval = from != null;
   late String category =
       widget.original?['category'] as String? ?? widget.initialCategory;
-  late String classification =
-      widget.original?['classification'] as String? ?? 'review';
+  late String classification = durationChoice(widget.original);
+  late bool timedPending =
+      widget.original != null && needsTimeReview(widget.original!);
   late String minutes = _minutes(widget.original?['seconds'] as int?);
   late String extra = _minutes(widget.original?['extra_seconds'] as int?);
   late String note = widget.original?['note'] as String? ?? '';
@@ -1164,22 +1205,26 @@ class _WorkEditorState extends State<WorkEditor> {
           ? parseMinutes(extra)
           : null;
       final end = interval ? to : null;
-      await widget.store.saveWork({
-        'kind': kind,
-        'local_day': dayKey(day),
-        'zone': zone,
-        'end_zone': endZone,
-        'start_at': interval ? from : null,
-        'end_at': end,
-        'start_offset': interval ? offsetAt(from!, zone) : null,
-        'end_offset': end == null ? null : offsetAt(end, endZone),
-        'seconds': total,
-        'classification': interval ? 'interval' : classification,
-        'extra_seconds': additional,
-        'category': category,
-        'note': note.trim(),
-        'issue': null,
-      }, original: widget.original);
+      await widget.store.saveWork(
+        {
+          'kind': kind,
+          'local_day': dayKey(day),
+          'zone': zone,
+          'end_zone': endZone,
+          'start_at': interval ? from : null,
+          'end_at': end,
+          'start_offset': interval ? offsetAt(from!, zone) : null,
+          'end_offset': end == null ? null : offsetAt(end, endZone),
+          'seconds': total,
+          'classification': interval ? 'interval' : classification,
+          'extra_seconds': additional,
+          'category': category,
+          'note': note.trim(),
+          'issue': null,
+        },
+        original: widget.original,
+        pending: interval ? timedPending : classification == 'review',
+      );
       if (mounted) {
         Navigator.pop(context, true);
         feedback(
@@ -1245,6 +1290,11 @@ class _WorkEditorState extends State<WorkEditor> {
                 error = null;
               }),
               child: const Text('Leave session open'),
+            ),
+          if (!editingOpen)
+            TimedReviewField(
+              pending: timedPending,
+              onChanged: (value) => setState(() => timedPending = value),
             ),
           if (widget.original != null)
             Text('Time zone ${zone == endZone ? zone : '$zone to $endZone'}'),
@@ -1371,6 +1421,36 @@ int parseMinutes(String text) {
   return (minutes * 60).round();
 }
 
+String durationChoice(RowData? row) {
+  if (row == null || needsTimeReview(row) || row['start_at'] != null) {
+    return 'review';
+  }
+  return row['classification'] as String;
+}
+
+class TimedReviewField extends StatelessWidget {
+  const TimedReviewField({
+    super.key,
+    required this.pending,
+    required this.onChanged,
+  });
+  final bool pending;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => DropdownButtonFormField<bool>(
+    initialValue: pending,
+    decoration: const InputDecoration(labelText: 'Status'),
+    items: const [
+      DropdownMenuItem(value: false, child: Text('Accepted')),
+      DropdownMenuItem(value: true, child: Text('Needs review')),
+    ],
+    onChanged: (value) {
+      if (value != null) onChanged(value);
+    },
+  );
+}
+
 class InclusionFields extends StatelessWidget {
   const InclusionFields({
     super.key,
@@ -1403,6 +1483,7 @@ class InclusionFields extends StatelessWidget {
         },
       ),
       const SizedBox(height: 6),
+      if (value != 'review') const Text('Accepted'),
       Text(switch (value) {
         'included' => 'The activity is saved without adding time.',
         'outside' => 'The full duration adds to your total.',

@@ -91,10 +91,10 @@ void main() {
       await store.clockIn(Moment(at(16), zone));
 
       final before = await store.workRecords();
-      expect(calculate(before, day, 1, now).single.combined, 3960);
+      expect(calculate(before, day, 1, now).single.combined, 4140);
       expect(
         (await store.recordById('work', partial))['classification'],
-        'review',
+        'partial',
       );
       await store.saveMileage(day, units: 2500);
       await expectLater(
@@ -106,7 +106,7 @@ void main() {
 
       final mileage = await store.mileageRecords();
       expect(await store.markReviewed(day, before, mileage, now: now), (
-        accepted: 3,
+        accepted: 2,
         remaining: 1,
       ));
       final after = await store.workRecords();
@@ -247,7 +247,8 @@ void main() {
       expect((await store.recordById('work', scheduled))['seconds'], 1800);
       expect((await totals()).combined, 10860);
       await call(at(15), at(15, 20));
-      expect((await totals()).review, 2);
+      expect((await totals()).review, 0);
+      expect((await totals()).combined, 12060);
       expect(
         (await store.recordById('work', included))['classification'],
         'included',

@@ -80,6 +80,21 @@ def main():
     assert sum((row[9] for row in texts), timedelta()) == timedelta(minutes=14)
     assert any(isinstance(row[-1], str) and "Updated overnight coverage summary" in row[-1] for row in raw)
     assert not any("Updated overnight coverage summary" in str(row) for sheet in standard for row in sheet.values)
+    for name, extra in (("pending", 0), ("reviewed", 5400)):
+        book, formulas = load(output / f"{name}.xlsx", ["Timesheet", "Activity summary", "Supporting work"])
+        actual = timedelta(seconds=4020)
+        additional = timedelta(seconds=extra)
+        assert totals(book["Timesheet"], "Pay-period total")[2:5] == [actual, additional, actual + additional]
+        details = [row for row in book["Supporting work"].values if isinstance(row[1], datetime)]
+        assert len(details) == 13
+        assert sum((row[8] for row in details), timedelta()) == actual
+        assert sum((row[9] for row in details), timedelta()) == additional
+        assert sum(row[11] == "Needs review" for row in details) == (12 if name == "pending" else 0)
+        assert totals(book["Supporting work"], "Pay-period total")[8:10] == [actual, additional]
+        assert totals(formulas["Supporting work"], "Pay-period total")[9].startswith("=SUM(")
+        summary = next(row for row in book["Activity summary"].values if isinstance(row[1], datetime))
+        assert summary[2:6] == (18, 18, 0, 0)
+    print("PASS: 12 pending batches, then 2 h 37 m credited once, matching detail and summary.")
     schedule_path = output / "schedule.xlsx"
     if schedule_path.exists():
         schedule, _ = load(schedule_path, ["Weekly schedule", "Scheduled hours"])

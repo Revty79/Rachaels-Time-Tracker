@@ -144,6 +144,7 @@ class DashboardDetails extends StatelessWidget {
     String label,
     List<RowData> records, {
     bool mileage = false,
+    bool Function(RowData)? matches,
   }) async {
     await Navigator.push<void>(
       context,
@@ -153,6 +154,7 @@ class DashboardDetails extends StatelessWidget {
           title: label,
           day: day,
           records: records,
+          matches: matches,
           mileage: mileage,
         ),
       ),
@@ -242,18 +244,15 @@ class DashboardDetails extends StatelessWidget {
                         row['local_day'] != dayKey(day))),
           )
           .toList();
-      final noNotes = todaysWork
-          .where(
-            (row) =>
-                row['kind'] == 'clock' &&
-                !ongoing(row) &&
-                [
-                  'note',
-                  'start_note',
-                  'end_note',
-                ].every((name) => (row[name] as String? ?? '').isEmpty),
-          )
-          .toList();
+      bool missingNotes(RowData row) =>
+          row['kind'] == 'clock' &&
+          !ongoing(row) &&
+          [
+            'note',
+            'start_note',
+            'end_note',
+          ].every((name) => (row[name] as String? ?? '').isEmpty);
+      final noNotes = todaysWork.where(missingNotes).toList();
       final selectedPeriod = settings.payPeriodFor(day);
       final first = selectedPeriod.first;
       final last = selectedPeriod.last;
@@ -263,14 +262,11 @@ class DashboardDetails extends StatelessWidget {
       final actual = period.fold(0, (total, item) => total + item.actual);
       final estimated = period.fold(0, (total, item) => total + item.estimated);
       final review = data.reviewStatus(day, work, now: now);
-      final hasActivity = todaysWork.isNotEmpty || trips.isNotEmpty;
       final pending = data.pending(day, settings, work, now);
       final attention =
           questionable.length +
           (unassigned.isEmpty ? 0 : 1) +
           (conflicts.isEmpty ? 0 : 1) +
-          (noNotes.isEmpty ? 0 : 1) +
-          (hasActivity && review != 'Reviewed today' ? 1 : 0) +
           pending.length;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -304,6 +300,7 @@ class DashboardDetails extends StatelessWidget {
                     todaysWork
                         .where((row) => row['unit_estimate'] == null)
                         .toList(),
+                    matches: (row) => row['unit_estimate'] == null,
                   ),
                 ),
                 ListTile(
@@ -315,6 +312,7 @@ class DashboardDetails extends StatelessWidget {
                     todaysWork
                         .where((row) => row['unit_estimate'] != null)
                         .toList(),
+                    matches: (row) => row['unit_estimate'] != null,
                   ),
                 ),
                 ListTile(
@@ -340,7 +338,15 @@ class DashboardDetails extends StatelessWidget {
                               ),
                             ),
                     ),
-                    onTap: () => _records(context, entry.key, entry.value),
+                    onTap: () => _records(
+                      context,
+                      entry.key,
+                      entry.value,
+                      matches: (row) =>
+                          communicationLabels.containsValue(entry.key)
+                          ? communicationLabels[row['kind']] == entry.key
+                          : true,
+                    ),
                   ),
                 ListTile(
                   title: const Text('Business mileage'),
@@ -352,6 +358,19 @@ class DashboardDetails extends StatelessWidget {
                     mileage: true,
                   ),
                 ),
+                if (noNotes.isNotEmpty)
+                  ListTile(
+                    title: const Text('Optional work notes'),
+                    subtitle: Text(
+                      '${noNotes.length} sessions today could use a short summary.',
+                    ),
+                    onTap: () => _records(
+                      context,
+                      'Sessions without notes',
+                      noNotes,
+                      matches: missingNotes,
+                    ),
+                  ),
                 const ListTile(
                   title: Text(
                     'Activity durations can include time already counted. Open an entry to see how it was counted.',
@@ -364,6 +383,7 @@ class DashboardDetails extends StatelessWidget {
             'attention',
             child: Card(
               child: ExpansionTile(
+                key: ValueKey(attention > 0),
                 title: const Text('Needs your attention'),
                 subtitle: Text(
                   attention == 0
@@ -378,22 +398,13 @@ class DashboardDetails extends StatelessWidget {
                       title: Text(
                         ongoing(row)
                             ? '${workLabel(row)} still running'
-                            : 'Review ${workLabel(row).toLowerCase()}',
+                            : '${workLabel(row)} • ${dayLabel(DateTime.parse(row['local_day'] as String))}',
                       ),
                       subtitle: Text(recordSummary(context, row)),
                       onTap: () async {
                         await showRecord(context, store, row);
                         refresh();
                       },
-                    ),
-                  if (noNotes.isNotEmpty)
-                    ListTile(
-                      title: const Text('Optional work notes'),
-                      subtitle: Text(
-                        '${noNotes.length} sessions today could use a short summary.',
-                      ),
-                      onTap: () =>
-                          _records(context, 'Sessions without notes', noNotes),
                     ),
                   if (unassigned.isNotEmpty)
                     ListTile(
@@ -408,11 +419,6 @@ class DashboardDetails extends StatelessWidget {
                         '${conflicts.length} overlapping caregiver shifts today',
                       ),
                       onTap: openSchedule,
-                    ),
-                  if (hasActivity && review != 'Reviewed today')
-                    ListTile(
-                      title: Text(review),
-                      onTap: () => _review(context),
                     ),
                   for (final dates in pending)
                     ListTile(
@@ -542,6 +548,7 @@ class DashboardRecords extends StatefulWidget {
     required this.records,
     required this.mileage,
     this.reviewOnly = false,
+    this.matches,
   });
   final Store store;
   final String title;
@@ -549,6 +556,7 @@ class DashboardRecords extends StatefulWidget {
   final List<RowData> records;
   final bool mileage;
   final bool reviewOnly;
+  final bool Function(RowData)? matches;
   @override
   State<DashboardRecords> createState() => _DashboardRecordsState();
 }
@@ -566,14 +574,20 @@ class _DashboardRecordsState extends State<DashboardRecords> {
       record['id'] as String,
     );
     if (!mounted) return;
+    final inList = widget.mileage
+        ? latest['deleted'] == 0 && latest['local_day'] == dayKey(widget.day)
+        : activeWork(latest) &&
+              appliesToDay(
+                latest,
+                widget.day,
+                DateTime.now().millisecondsSinceEpoch,
+              ) &&
+              (!widget.reviewOnly || needsTimeReview(latest)) &&
+              (widget.matches?.call(latest) ?? true);
     setState(
       () => records = [
         for (final row in records)
-          if (row['id'] != latest['id'])
-            row
-          else if (latest['deleted'] == 0 &&
-              (!widget.reviewOnly || needsTimeReview(latest)))
-            latest,
+          if (row['id'] != latest['id']) row else if (inList) latest,
       ],
     );
   }

@@ -9,6 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart'
 import 'package:uuid/uuid.dart';
 
 import 'calendar.dart';
+import 'review_migration.dart';
 
 const communicationLabels = {
   'text_in': 'Received text',
@@ -71,7 +72,7 @@ class Store {
   final Database db;
   final bool practice;
   static const id = Uuid();
-  static const schemaVersion = 7;
+  static const schemaVersion = 9;
 
   static Future<Store> open({
     required bool practice,
@@ -101,7 +102,7 @@ class Store {
           await db.execute('PRAGMA foreign_keys = ON');
         },
         onCreate: (db, version) => migrate(db, 0, version),
-        onUpgrade: migrate,
+        onUpgrade: (db, from, to) => migrate(db, from, to, practice: practice),
       ),
     );
     return Store(db, practice: practice);
@@ -115,7 +116,18 @@ class Store {
     return path.join(localData, 'RachaelsTimeclock');
   }
 
-  static Future<void> migrate(Database db, int from, int to) async {
+  static Future<void> migrate(
+    Database db,
+    int from,
+    int to, {
+    bool practice = false,
+  }) async {
+    // Schema 8 is the separate multi-job Work Time Tracker product.
+    if (from == 8) {
+      throw const FormatException(
+        'Use Work Time Tracker to open this database.',
+      );
+    }
     if (from < 1 && to >= 1) {
       for (final sql in schemaV1) {
         await db.execute(sql);
@@ -159,6 +171,9 @@ class Store {
       for (final sql in schemaV7) {
         await db.execute(sql);
       }
+    }
+    if (from < 9 && to >= 9) {
+      await upgradeReviewStatus(db, existing: from != 0, practice: practice);
     }
   }
 

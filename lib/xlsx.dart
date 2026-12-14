@@ -663,8 +663,10 @@ ExcelSheet privateCorrections(List<RowData> corrections, bool practice) {
             'Start ${localAt(start, row['zone'] as String)}',
           if (row['end_at'] case final int end)
             'End ${localAt(end, row['end_zone'] as String? ?? row['zone'] as String)}',
-          if (classifications[row['classification']] case final String label)
-            label,
+          reviewLabel(row),
+          if (row['classification'] != 'review' &&
+              classifications.containsKey(row['classification']))
+            classifications[row['classification']],
           if (row['unit_estimate'] != null) 'Estimated time',
           if ((row['start_note'] as String? ?? '').isNotEmpty)
             'Clock-in note ${row['start_note']}',

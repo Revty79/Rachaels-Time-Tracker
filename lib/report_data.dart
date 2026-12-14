@@ -36,11 +36,11 @@ class ReportSnapshot {
       period.dayCount,
       (index) => daysAfter(first, index),
     );
-    final records = await db.query(
+    final records = (await db.query(
       'work',
       where: 'deleted = 0',
       orderBy: 'created_at, id',
-    );
+    )).where(activeWork).toList();
     final work = records
         .where((row) => dates.any((date) => appliesToDay(row, date, now)))
         .toList();
@@ -155,10 +155,9 @@ class ReportSnapshot {
             : stop ~/ 1000 - start ~/ 1000;
         final credited = allocations[row['id']]?[index] ?? 0;
         final estimate = row['unit_estimate'] as int?;
-        final classification = row['classification'] as String;
         final status = ongoing(row)
             ? 'In progress'
-            : row['issue'] != null || classification == 'review'
+            : needsTimeReview(row)
             ? 'Needs review'
             : raw > credited
             ? (credited == 0 ? 'Already included' : 'Partly included')
