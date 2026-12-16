@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'calendar.dart';
+import 'payroll_ui.dart';
 import 'dashboard.dart';
 import 'activities.dart';
 import 'activity_ui.dart';
@@ -127,21 +128,29 @@ Widget noteField({
   required String label,
   required String initial,
   required ValueChanged<String> onChanged,
-}) => TextFormField(
-  key: ValueKey(label),
-  initialValue: initial,
-  onChanged: onChanged,
-  keyboardType: TextInputType.multiline,
-  textCapitalization: TextCapitalization.sentences,
-  minLines: 2,
-  maxLines: 5,
-  maxLength: 1200,
-  decoration: InputDecoration(
-    labelText: label,
-    alignLabelWithHint: true,
-    helperText: noteReminder,
-    helperMaxLines: 2,
-  ),
+}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    TextFormField(
+      key: ValueKey(label),
+      initialValue: initial,
+      onChanged: onChanged,
+      keyboardType: TextInputType.multiline,
+      textCapitalization: TextCapitalization.sentences,
+      minLines: 2,
+      maxLines: 5,
+      maxLength: 1200,
+      decoration: InputDecoration(labelText: label, alignLabelWithHint: true),
+    ),
+    // Keep the privacy reminder clear of the character counter at large text sizes.
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Builder(
+        builder: (context) =>
+            Text(noteReminder, style: Theme.of(context).textTheme.bodySmall),
+      ),
+    ),
+  ],
 );
 
 Future<bool> confirm(
@@ -176,12 +185,14 @@ class WorkHome extends StatefulWidget {
     required this.settings,
     required this.openReports,
     required this.openSchedule,
+    this.configure,
     this.now = DateTime.now,
   });
   final Store store;
   final Preferences settings;
   final VoidCallback openReports;
   final VoidCallback openSchedule;
+  final VoidCallback? configure;
   final DateTime Function() now;
 
   @override
@@ -195,6 +206,7 @@ class WorkHomeState extends State<WorkHome> {
     widget.store,
     loadedDay,
   );
+  bool hasRunningTimer = false;
   late final Timer tick;
   late final AppLifecycleListener lifecycle;
   RowData? lastClockOut;
@@ -209,7 +221,7 @@ class WorkHomeState extends State<WorkHome> {
       final day = civil(widget.now());
       if (day != loadedDay) {
         refresh();
-      } else {
+      } else if (hasRunningTimer) {
         setState(() {});
       }
     });
@@ -293,6 +305,7 @@ class WorkHomeState extends State<WorkHome> {
         return const Center(child: CircularProgressIndicator());
       }
       final rows = snapshot.data!;
+      hasRunningTimer = rows.any(ongoing);
       final local = widget.now();
       final day = civil(local);
       final now = local.millisecondsSinceEpoch;
@@ -313,17 +326,13 @@ class WorkHomeState extends State<WorkHome> {
       return PageList(
         children: [
           Text(
-            'Hello, ${widget.settings.employee}',
-            style: theme.textTheme.headlineSmall,
-          ),
-          Text(
             DateFormat('EEEE, MMMM d').format(local),
             style: theme.textTheme.bodyLarge,
           ),
           Card(
             color: theme.colorScheme.primaryContainer,
             child: Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -400,11 +409,33 @@ class WorkHomeState extends State<WorkHome> {
           ),
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Today’s hours', style: theme.textTheme.titleLarge),
+                  InkWell(
+                    onTap: () async {
+                      await Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => Scaffold(
+                            appBar: AppBar(
+                              title: Text(practiceTitle(widget.store, 'Today')),
+                            ),
+                            body: WorkHistory(
+                              store: widget.store,
+                              settings: widget.settings,
+                            ),
+                          ),
+                        ),
+                      );
+                      refresh();
+                    },
+                    child: Text(
+                      'Today’s hours',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
                   Text(
                     liveLabel(daily.combined),
                     style: theme.textTheme.displaySmall,
@@ -481,6 +512,17 @@ class WorkHomeState extends State<WorkHome> {
               ],
             ),
           ],
+          PeriodSummary(
+            store: widget.store,
+            settings: widget.settings,
+            day: day,
+            now: now,
+            source: dashboard,
+            work: rows,
+            refresh: refresh,
+            openReports: widget.openReports,
+            configure: widget.configure,
+          ),
           QuickActivities(
             store: widget.store,
             day: day,
@@ -535,15 +577,203 @@ String liveLabel(int seconds) => [
 ].map((number) => number.toString().padLeft(2, '0')).join(':');
 
 class WorkHistory extends StatefulWidget {
-  const WorkHistory({super.key, required this.store, required this.settings});
+  const WorkHistory({
+    super.key,
+    required this.store,
+    required this.settings,
+    this.initialMode = 0,
+    this.initialFilter,
+    this.initialDay,
+  });
+  final int initialMode;
+  final String? initialFilter;
+  final DateTime? initialDay;
   final Store store;
   final Preferences settings;
   @override
   State<WorkHistory> createState() => _WorkHistoryState();
 }
 
-class _WorkHistoryState extends State<WorkHistory> {
-  DateTime day = civil(DateTime.now());
+class _WorkHistoryState extends State<WorkHistory> with PayrollDayWatcher {
+  @override
+  void dayChanged(DateTime before, DateTime after) {
+    if (widget.initialDay == null && day == before) day = after;
+    if (selected == widget.settings.payPeriodFor(before)) selected = null;
+    refresh();
+  }
+
+  late DateTime day = widget.initialDay ?? civil(DateTime.now());
+  late int mode = widget.initialMode;
+  late String? filter = widget.initialFilter;
+  PayPeriod? selected;
+  bool matches(RowData r) => switch (filter) {
+    'Mileage' => false,
+    'Accepted' => reviewState(r) == 'accepted',
+    'Needs review' => needsTimeReview(r),
+    'Active timers' => ongoing(r),
+    'Work sessions' => r['kind'] == 'clock',
+    'Communications' =>
+      communicationLabels.containsKey(r['kind']) ||
+          (r['kind'] as String).startsWith('call'),
+    'Other work' => r['kind'] == 'manual' || r['kind'] == 'task',
+    _ => true,
+  };
+
+  bool get showMiles =>
+      filter == null || filter == 'Mileage' || filter == 'Outside schedule';
+  Widget get controls => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      GuidedTarget(
+        'period_history',
+        child: Wrap(
+          spacing: 6,
+          children: [
+            for (final (index, name) in [
+              'Today',
+              'Pay period',
+              'All history',
+            ].indexed)
+              ChoiceChip(
+                label: Text(name),
+                selected:
+                    mode == index &&
+                    (index != 0 || day == civil(DateTime.now())),
+                showCheckmark: false,
+                onSelected: (_) => setState(() {
+                  mode = index;
+                  day = civil(DateTime.now());
+                  selected = null;
+                  filter = null;
+                }),
+              ),
+          ],
+        ),
+      ),
+      DropdownButtonFormField<String>(
+        key: ValueKey(filter),
+        initialValue: filter ?? 'All entries',
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: 'Filter records',
+          isDense: true,
+        ),
+        items: [
+          for (final item in [
+            'All entries',
+            'Accepted',
+            'Needs review',
+            'Work sessions',
+            'Communications',
+            'Other work',
+            'Mileage',
+            'Active timers',
+            if (mode == 2) 'Outside schedule',
+          ])
+            DropdownMenuItem(value: item, child: Text(item)),
+        ],
+        onChanged: (value) =>
+            setState(() => filter = value == 'All entries' ? null : value),
+      ),
+    ],
+  );
+
+  Widget overview(List<RowData> rows, int now) => FutureBuilder(
+    future: trips,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return const Center(child: Text('Trips could not be loaded.'));
+      }
+      if (!snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      final allTrips = snapshot.data!;
+      final period = selected ?? widget.settings.payPeriodFor(DateTime.now());
+      final matching = activityDates(
+        rows.where(matches).toList(),
+        showMiles ? allTrips : [],
+        now,
+      );
+      final dates = mode == 1
+          ? (period == null
+                ? <DateTime>[]
+                : datesOf(period)
+                      .where((d) => filter == null || matching.contains(d))
+                      .toList())
+          : (matching
+                .where(
+                  (d) =>
+                      filter != 'Outside schedule' ||
+                      widget.settings.payPeriodFor(d) == null,
+                )
+                .toList()
+              ..sort((a, b) => b.compareTo(a)));
+      return PageList(
+        children: [
+          controls,
+          if (mode == 1)
+            PeriodNavigation(
+              settings: widget.settings,
+              period: period,
+              choose: (p) => setState(() => selected = p),
+              extra: matching
+                  .map(widget.settings.payPeriodFor)
+                  .whereType<PayPeriod>()
+                  .toSet(),
+            ),
+          if (filter != null)
+            const Text('Matching dates show full daily totals.'),
+          if (dates.isEmpty) const Text('No matching dates.'),
+          for (final date in dates)
+            Builder(
+              builder: (context) {
+                final totals = calculate(rows, date, 1, now).single;
+                final units = mileageUnits(tripsBetween(allTrips, date, date));
+                final status = totals.review > 0
+                    ? '${totals.review} need review'
+                    : totals.active > 0
+                    ? 'Active timer'
+                    : matching.contains(date)
+                    ? 'Accepted'
+                    : 'No entries';
+                return Card(
+                  child: ListTile(
+                    title: Text('${dayLabel(date)}, ${date.year}'),
+                    subtitle: Text(
+                      '${liveLabel(totals.actual)} recorded  +  ${liveLabel(totals.estimated)} additional\n${liveLabel(totals.combined)} total  ·  ${miles(units)} mi\n$status',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => Scaffold(
+                            appBar: AppBar(
+                              title: Text(
+                                practiceTitle(widget.store, fullDate(date)),
+                              ),
+                            ),
+                            body: WorkHistory(
+                              store: widget.store,
+                              settings: widget.settings,
+                              initialDay: date,
+                              initialFilter: filter == 'Outside schedule'
+                                  ? null
+                                  : filter,
+                            ),
+                          ),
+                        ),
+                      );
+                      if (mounted) refresh();
+                    },
+                  ),
+                );
+              },
+            ),
+        ],
+      );
+    },
+  );
   late Future<List<RowData>> records = widget.store.workRecords();
   late Future<List<RowData>> trips = widget.store.mileageRecords();
 
@@ -564,13 +794,16 @@ class _WorkHistoryState extends State<WorkHistory> {
       }
       final now = DateTime.now().millisecondsSinceEpoch;
       final rows = snapshot.data!;
-      final dayRows = rows.where((row) => appliesToDay(row, day, now)).toList();
+      if (mode != 0) return overview(rows, now);
+      final dayRows = rows
+          .where((row) => matches(row) && appliesToDay(row, day, now))
+          .toList();
       final totals = calculate(rows, day, 1, now).single;
       return PageList(
         children: [
-          const Text(
-            'Choose a day to review your work, add a forgotten entry, or correct a record.',
-          ),
+          controls,
+          if (day.isBefore(civil(DateTime.now())))
+            Text('Historical records · ${fullDate(day)}'),
           Row(
             children: [
               IconButton(
@@ -673,54 +906,56 @@ class _WorkHistoryState extends State<WorkHistory> {
               ),
             ],
           ),
-          FutureBuilder(
-            future: trips,
-            builder: (context, snapshot) {
-              final today = tripsBetween(snapshot.data ?? [], day, day);
-              return Card(
-                child: Column(
-                  children: [
-                    ListTile(
-                      title: const Text('Business mileage'),
-                      trailing: Text('${miles(mileageUnits(today))} miles'),
-                      onTap: () async {
-                        await Navigator.push<void>(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => MileageHistory(
-                              store: widget.store,
-                              settings: widget.settings,
-                              day: day,
-                            ),
-                          ),
-                        );
-                        if (mounted) refresh();
-                      },
-                    ),
-                    for (final trip in today)
+          if (showMiles)
+            FutureBuilder(
+              future: trips,
+              builder: (context, snapshot) {
+                final today = tripsBetween(snapshot.data ?? [], day, day);
+                return Card(
+                  child: Column(
+                    children: [
                       ListTile(
-                        title: Text('${miles(trip['units'] as int)} miles'),
-                        subtitle: Text(trip['note'] as String),
+                        title: const Text('Business mileage'),
+                        trailing: Text('${miles(mileageUnits(today))} miles'),
                         onTap: () async {
-                          if (await showTrip(context, widget.store, trip) &&
-                              mounted) {
-                            refresh();
-                          }
+                          await Navigator.push<void>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => MileageHistory(
+                                store: widget.store,
+                                settings: widget.settings,
+                                day: day,
+                              ),
+                            ),
+                          );
+                          if (mounted) refresh();
                         },
                       ),
-                    TextButton(
-                      onPressed: () async {
-                        await editMileage(context, widget.store, day);
-                        if (mounted) refresh();
-                      },
-                      child: const Text('Add a trip'),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-          if (dayRows.isEmpty) const Text('No work recorded for this day.'),
+                      for (final trip in today)
+                        ListTile(
+                          title: Text('${miles(trip['units'] as int)} miles'),
+                          subtitle: Text(trip['note'] as String),
+                          onTap: () async {
+                            if (await showTrip(context, widget.store, trip) &&
+                                mounted) {
+                              refresh();
+                            }
+                          },
+                        ),
+                      TextButton(
+                        onPressed: () async {
+                          await editMileage(context, widget.store, day);
+                          if (mounted) refresh();
+                        },
+                        child: const Text('Add a trip'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          if (dayRows.isEmpty && filter != 'Mileage')
+            const Text('No matching work for this day.'),
           for (final (index, row) in dayRows.indexed)
             GuidedTarget(
               index == 0 ? 'history_records' : 'other_record',

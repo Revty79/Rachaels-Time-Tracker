@@ -150,7 +150,7 @@ class _BackupPageState extends State<BackupPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Review update • ${receipt['corrected']} activities accepted',
+                  'Earlier review update • ${receipt['corrected']} activities accepted',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 Text(

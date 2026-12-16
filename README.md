@@ -4,9 +4,11 @@ An offline Flutter app for recording personal work time and business mileage, pl
 
 The local `release/` folder holds the built packages. GitHub Release attachments are uploaded separately. Use these packages to update an existing installation of Rachael’s Timeclock.
 
-## Updating to 1.0.8
+## Updating to 1.1.0
 
-Make a private backup in **Settings → Backup and restore** before updating. Install over the existing Android app or use the same Windows account. The upgrade from 1.0.6 saves a second copy and applies Rachael’s one-time verification through December 13, 2026. Devices already upgraded to 1.0.7 retain their existing review decisions. Check the counts and totals under **Backup and restore**. [Read the upgrade, recovery and test report](docs/FINAL_VERIFICATION_1.0.8.md) before installing. Keep the existing app data in place. This build is for Rachael’s Timeclock only.
+Use the personal Rachael’s Timeclock packages. Create a separate private backup on each device first. Update Android in place or extract the Windows application into a new folder under the same account. Keep existing storage intact. [See the upgrade and payroll guide](docs/USER_GUIDE.md) before installing.
+
+Version 1.1.0 retains stored manual dates until you confirm a payroll schedule. The employer export defaults to the single-sheet timesheet with weekly subtotals off. Existing saved workbooks are preserved. [Release verification](docs/VERIFICATION_1.1.0.md) and the [requirements checklist](docs/REQUIREMENTS_1.1.0.md) describe the tests and limitations.
 
 ## Install the Android acceptance build
 
@@ -15,12 +17,12 @@ Open the signed APK in the `release/` folder on an Android device running Androi
 For a USB-connected test device, install with:
 
 ```powershell
-adb install -r release/Rachaels_Timeclock_1.0.8_Android.apk
+adb install -r release/Rachaels_Timeclock_1.1.0_Android.apk
 ```
 
 ## Open the portable Windows build
 
-Extract all of `release/Rachaels_Timeclock_1.0.8_Windows_x64.zip`, then double-click `RachaelsTimeclock.exe` in the extracted folder. Keep its DLLs and `data` folder beside it. Windows stores actual and Practice Mode records in separate SQLite files under `%LOCALAPPDATA%\RachaelsTimeclock`. Use **Settings → Backup and restore** to move records to another computer.
+Extract all of `release/Rachaels_Timeclock_1.1.0_Windows_x64.zip`, then double-click `RachaelsTimeclock.exe` in the extracted folder. Keep its DLLs and `data` folder beside it. Windows stores actual and Practice Mode records in separate SQLite files under `%LOCALAPPDATA%\RachaelsTimeclock`. Use **Settings → Backup and restore** to move records to another computer.
 
 ## Build from source
 
@@ -36,7 +38,7 @@ flutter build windows --release
 
 The Windows build uses the Visual Studio Desktop development with C++ workload. The portable archive bundles the output from `build/windows/x64/runner/Release` and the Visual C++ runtime DLLs.
 
-For the Windows SQLite tests, put a compatible x64 `sqlite3.dll` directory on `PATH` before `flutter test`. The verification machine used the bundled SQLite DLL in `C:\Python314\DLLs`. After the Flutter tests generate fictional samples, use `python -m pip install openpyxl` and `python tool/verify_workbooks.py` to independently check them. Sample outputs are written under `build/qa/`.
+For the Windows SQLite tests, put a compatible x64 `sqlite3.dll` directory on `PATH` before `flutter test`. The verification machine used the bundled SQLite DLL in `C:\Python314\DLLs`. After the Flutter tests generate fictional samples, use `python -m pip install openpyxl` then run `python tool/verify_workbooks.py` and `python tool/verify_payroll.py` to independently check them. Sample outputs are written under `build/qa/`.
 
 For a stable Android update line, use the same signing certificate and application ID. Create `android/timeclock-signing.properties` locally with these four keys. Use an absolute path with forward slashes for `storeFile`.
 

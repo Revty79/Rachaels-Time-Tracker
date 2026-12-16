@@ -47,7 +47,7 @@ const lessons = [
     LessonStep(
       'Home',
       'pay_period',
-      'Expand your selected pay period to see time, miles and submission status. Use Export Timesheet to open Reports.',
+      'Tap the pay-period totals to see individual dates. Open a date to edit work or mileage.',
     ),
   ]),
   Lesson('Forgotten work, corrections and notes', [
@@ -114,17 +114,29 @@ const lessons = [
     LessonStep(
       'Reports',
       'timesheet',
-      'Use Change Pay Period Dates to choose the first and last dates, then open Export Timesheet.',
+      'Use the arrows or choose a pay period from the list. Check review items and timers, then open Export Timesheet.',
     ),
     LessonStep(
       'Reports',
       'timesheet',
-      'Try Standard timesheet or a supporting report with work notes. Preview the report before saving or sharing.',
+      'Check your total time and mileage. Preview the one-sheet timesheet before saving or sharing.',
     ),
     LessonStep(
       'Reports',
       'timesheet',
       'On the preview you can save a practice file and try marking the report submitted. In regular records, Email or Share Timesheet opens your device’s sharing options.',
+    ),
+  ]),
+  Lesson('Explore pay periods', [
+    LessonStep(
+      'Settings',
+      'payroll',
+      'Open Pay-period configuration. Choose a schedule and check its preview. You can try this with practice dates.',
+    ),
+    LessonStep(
+      'History',
+      'period_history',
+      'Choose Pay period to browse daily totals. Filters help find work that needs review.',
     ),
   ]),
   Lesson('Build a caregiver schedule', [

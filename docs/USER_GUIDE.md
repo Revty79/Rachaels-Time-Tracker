@@ -1,8 +1,28 @@
 # Using Rachael’s Timeclock
 
+## Updating from 1.0.8
+
+1. On each device, open **Settings → Backup and restore → Create backup**. Save the file privately somewhere separate and accessible. Record your current dates, time, mileage and review count. A Windows backup covers only the Windows records.
+2. On Android, open the signed **Rachael’s Timeclock 1.1.0** APK and choose **Update**. Stop if asked to uninstall or if Android rejects the update. Never clear app storage to make it work.
+3. On Windows, close Timeclock, extract the whole 1.1.0 ZIP into a new folder and launch **RachaelsTimeclock.exe** under the same Windows account. Keep the DLLs and data folder next to the executable.
+4. Check Home, History and your previously saved reports. If first-time setup appears unexpectedly, or records appear missing, stop and keep both the data and backup intact. A routine update needs no restore. Restoring replaces current records.
+
 ## Get started
 
-Enter your name and, if you want it on the timesheet, your employer’s name. Enter **Pay period begins** and **Pay period ends**, including both dates you want on the report. For daily pay, choose the same date in both fields. Set the estimates for the messages you handle and choose an appearance. Use **Reports → Change Pay Period Dates** each time you need a different range. The optional **Week starts on** setting governs calendar weeks and weekly subtotals.
+New users enter a name, optional employer, first and last pay-period dates, communication estimates and appearance. Use the same start and end for a single day. Existing users retain saved dates. **Settings** lets you change one category and choose **Save settings**.
+
+## Confirm your pay schedule
+
+On Home, tap **Confirm pay schedule**, or open **Settings → Pay-period configuration**. Choose how often pay periods start, the rules for those starts and the first date the rule applies. Check the preview, choose **Save pay schedule** and confirm. No need to reenter a recurring schedule each payday.
+
+- For a period that runs from December 12 to January 5, followed by January 6 to 11, choose **Other monthly start dates**, enter **6, 12**, and choose December 12 as the first start. Check the displayed dates against your employer’s calendar. More than two starts are supported.
+- For missing dates such as February 31, choose the last day of the month or skip that start. Skipping extends the previous period until the next available start. If two starts would coincide, change the rule.
+- For irregular dates, choose **Enter individual periods** and add consecutive ranges. Only entered dates appear. Use **Add payroll dates** when the schedule runs out.
+- Choose **Keep saved dates and start…** to begin after the saved period. Future changes must start at a period boundary. Read the confirmation before replacing a manual selection. Schedule changes leave past reports and review decisions intact.
+
+Home switches to the new period automatically. A running session continues and time is divided at midnight. **Today’s hours** covers today only. Tap **Current pay period** for the daily breakdown. The reminder for work outside a known schedule lets you check older dates without guessing their pay periods.
+
+**History** offers Today, Pay period and All history. Choose a filter and tap a date to see matching entries. Summary figures cover the whole day. Use previous, next, the date list or **Find by work date** in History and Reports. **Return to current period** takes you back. Browsing leaves Home unchanged.
 
 Try **Learn with practice records**, or open **Help and learning** from Settings later. The practice workspace has its own sample work, mileage, schedules and reports. Use **Exit practice** to return to your actual records. Practice exports display a practice label.
 
@@ -34,23 +54,27 @@ Tap **Start Scheduling Work** to time your own work. Tap **Stop Scheduling Work*
 
 ## Prepare and share a timesheet
 
-Open **Reports**. Use **Change Pay Period Dates** to enter the exact dates and select **Save Dates**. For example, choose December 1–15 for the first half of the month and December 16–31 for the second. Choose **Export Timesheet**. Review the dates and choose the report type. Resolve questionable entries and finish running timers before marking the report submitted.
+1. Open **Reports** and check the dates. **Awaiting submission** includes past periods with work or mileage even if you never generated a file. **Custom report dates** changes only this report.
+2. Choose **Export Timesheet**. Check time worked, mileage, outstanding items and active timers. Resolve open entries before submitting. A draft can be previewed. Add employee comments only if suitable for the employer.
+3. Tap **Preview Timesheet**. This saves a revision in Reports. Expand **Daily timesheet** to check the details.
+4. **Save a Copy** writes the Excel file to your chosen folder. On Windows, **Open in spreadsheet app** opens the saved copy. **Email or Share Timesheet** opens your sharing options. Choose the recipient and send from your mail app.
+5. Only after sending, use **Mark as Submitted** and confirm. If records change later, check the archived original, choose **Reopen for corrections** and prepare a new revision. Older files stay under **Saved reports** or **Reports from other periods**.
 
-Use **Standard timesheet** for the usual employer-facing report. Choose the detailed report or the combined workbook when you want to include supporting notes, and check the preview before sharing. A separate private export contains correction history.
+### Reading the employer sheet
 
-**Preview Timesheet** creates the Excel workbook and stores it under **Reports → Saved reports**. Check **Pay period begins** and **Pay period ends** before sending. The daily **Time details** column lists the clocked intervals and credited activity time. Message counts appear in the activity summary and supporting detail. **Additional activity time** shows work credited separately from recorded time.
+The default **Timesheet for employer** has one tab. At the top are period time, mileage, recorded time and additional time. The daily columns are Date, Time worked, Time details and Business miles. Each detail starts with its contribution to the total. For example, 21 texts at two minutes each contribute **0:42:00**. Already included activities show zero extra time. A partial entry shows the amount counted and the portion already included. Mileage is separate from work time.
 
-Choose **Email or Share Timesheet** and select your email app if it appears. The app offers the Excel attachment with a suggested subject and message. Enter your employer’s address and send it from your email app. You can also select **Save a Copy**, choose a folder, and attach the saved file yourself. The app shows the save location. On Windows, **Open in spreadsheet app** opens that copy in the installed app associated with Excel files.
+To restore the old view, use **Settings → Reporting preferences → Original timesheet**, turn on **Include weekly subtotals** and save. The week starts under **Calendar and workweek**. Changing it leaves payroll dates intact.
 
-Once you have sent it, choose **Mark as Submitted**. To make changes after submission, reopen the period and generate a revision. The original can still be opened from Reports.
+**Other formats** offers supporting reports and the older workbook. Supporting reports can include internal notes. The extra-tab workbook can include trip notes if you opt in. Check all labels, notes and comments before sharing. Keep the separate **Private correction report** private.
 
 ## Back up and restore
 
-After updating from 1.0.6 to 1.0.8, **Settings → Backup and restore** shows how many activities were accepted and how much working time was credited before and after the update. **Save the pre-update backup** exports the original records. Keep this file private. A restore replaces the current records. Save a separate copy of current work before restoring anything.
+The previous historical review adjustment is never repeated by 1.1.0. A pre-update backup shown for an earlier upgrade is a historical copy. Create a fresh backup before replacing any records.
 
 1. Open **Settings → Backup and restore → Create backup**.
 2. Save the file somewhere you can access if your phone is lost. Backups are unencrypted and can contain private notes and reports.
 3. To recover records, choose **Restore from a file**, select a backup, and check the date and record counts. Confirm only when you want to replace the current workspace.
 4. The app saves a safety copy before replacement. Use **Save the safety copy** if you need to keep or restore the previous records. Keep a separate copy if you expect to restore more than once.
 
-Use **Settings → App lock** to set a six-digit PIN and optionally enable biometrics on a supported phone or Windows Hello on a Windows computer. PIN and biometric settings belong to the current installation. If you forget the PIN and cannot use device authentication, an independently saved backup can be restored into a fresh installation.
+Use **Settings → Security · App lock** to set a six-digit PIN and optionally enable biometrics on a supported phone or Windows Hello on a Windows computer. PIN and biometric settings belong to the current installation. If you forget the PIN and cannot use device authentication, an independently saved backup can be restored into a fresh installation.

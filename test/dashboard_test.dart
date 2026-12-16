@@ -344,6 +344,7 @@ void main() {
         ReportLayout.standard,
         '',
         makeReport,
+        last: payPeriodStarting(old).last,
       );
       dashboard = await DashboardData.load(real, day);
       expect(

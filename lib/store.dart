@@ -9,6 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart'
 import 'package:uuid/uuid.dart';
 
 import 'calendar.dart';
+import 'payroll.dart';
 import 'review_migration.dart';
 
 const communicationLabels = {
@@ -41,16 +42,42 @@ class Preferences {
   final Map<String, dynamic> values;
   String get employee => values['employee'] as String;
   String get employer => values['employer'] as String;
-  DateTime get anchor => DateTime.parse('${values['anchor']}T00:00:00Z');
+  DateTime get anchor => payrollDate(values['anchor'] as String);
   PayPeriod? get selectedPayPeriod {
     final end = values['period_end'] as String?;
-    return end == null
-        ? null
-        : (first: anchor, last: DateTime.parse('${end}T00:00:00Z'));
+    return end == null ? null : (first: anchor, last: payrollDate(end));
   }
 
-  PayPeriod payPeriodFor(DateTime day) =>
-      selectedPayPeriod ?? payPeriodStarting(periodStart(day, anchor));
+  late final Payroll payroll = Payroll([
+    for (final json in values['payroll'] as List? ?? [])
+      PayrollRule.fromJson(json as Map),
+  ], legacy: selectedPayPeriod);
+  // Only older installations without exact dates already had a biweekly anchor.
+  PayPeriod? payPeriodFor(DateTime day) =>
+      !payroll.configured && selectedPayPeriod == null
+      ? payPeriodStarting(periodStart(day, anchor))
+      : payroll.at(day);
+  Preferences withPayroll(Payroll plan) => copy({
+    'payroll': [for (final rule in plan.rules) rule.toJson()],
+  });
+  String get reportLayout => values['report_layout'] as String? ?? 'combined';
+  bool get weeklySubtotals => values['weekly_subtotals'] as bool? ?? false;
+  void validatePayroll() {
+    if (!['standard', 'clean', 'combined'].contains(reportLayout) ||
+        values.containsKey('payroll') && !payroll.configured ||
+        values.containsKey('weekly_subtotals') &&
+            values['weekly_subtotals'] is! bool) {
+      throw const FormatException('Check the payroll and reporting settings.');
+    }
+    if (selectedPayPeriod case final old?
+        when payroll.configured &&
+            payroll.rules.first.effective.isAfter(old.first) &&
+            payroll.rules.first.effective != old.after) {
+      throw const FormatException(
+        'The payroll schedule leaves a gap or overlap.',
+      );
+    }
+  }
 
   int get workweek => values['workweek'] as int;
   String get appearance => values['appearance'] as String;
@@ -121,6 +148,7 @@ class Store {
     int from,
     int to, {
     bool practice = false,
+    bool replay108Fixture = false,
   }) async {
     // Schema 8 is the separate multi-job Work Time Tracker product.
     if (from == 8) {
@@ -173,7 +201,12 @@ class Store {
       }
     }
     if (from < 9 && to >= 9) {
-      await upgradeReviewStatus(db, existing: from != 0, practice: practice);
+      await upgradeReviewStatus(
+        db,
+        existing: from != 0,
+        practice: practice,
+        replay108Fixture: replay108Fixture,
+      );
     }
   }
 
@@ -300,6 +333,36 @@ class Store {
               jsonDecode(previous.single['payload'] as String)
                   as Map<String, dynamic>,
             );
+      settings.validatePayroll();
+      if (before != null &&
+          jsonEncode(before.values['payroll']) !=
+              jsonEncode(settings.values['payroll'])) {
+        final next = settings.payroll;
+        if (!next.configured) {
+          throw const FormatException('Choose a payroll rule first.');
+        }
+        // Revalidate against persisted settings and submissions in the write transaction.
+        final proposed = before.payroll.change(
+          next.rules.last,
+          DateTime.now(),
+          submitted: [
+            for (final row in await txn.rawQuery(
+              '''SELECT DISTINCT p.start_day,p.end_day FROM periods p
+            JOIN reports r ON r.period_id=p.id JOIN report_revisions v ON v.report_id=r.id
+            WHERE v.submitted_at IS NOT NULL''',
+            ))
+              (
+                first: payrollDate(row['start_day'] as String),
+                last: payrollDate(row['end_day'] as String),
+              ),
+          ],
+        );
+        if (jsonEncode(proposed.rules) != jsonEncode(next.rules)) {
+          throw const FormatException(
+            'The schedule has changed. Reopen settings and try again.',
+          );
+        }
+      }
       final estimates = jsonEncode(settings.estimates);
       if (settings.ready &&
           (before == null ||

@@ -3,14 +3,16 @@ import 'package:flutter/material.dart';
 import 'app_lock.dart';
 import 'backup_ui.dart';
 import 'practice.dart';
+import 'payroll_ui.dart';
 import 'report_ui.dart';
+import 'report_data.dart';
 import 'schedule_ui.dart';
 import 'guidance.dart';
 import 'store.dart';
 import 'work.dart';
 import 'work_ui.dart';
 
-const version = '1.0.8';
+const version = '1.1.0';
 const destinations = ['Home', 'Schedule', 'History', 'Reports', 'Settings'];
 const weekdayNames = [
   'Monday',
@@ -143,21 +145,26 @@ class _TimeclockState extends State<Timeclock> {
                 if (lesson == null && restart) {
                   await practice.saveLearning('tour', '0');
                 }
-                final trial = await practice.preferences(DateTime.now());
+                var trial = await practice.preferences(DateTime.now());
                 final saved = await practice.learningValue('tour');
                 if (!context.mounted) return;
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => Workspace(
-                      store: practice,
-                      settings: trial,
-                      save: practice.savePreferences,
-                      lesson: lesson,
-                      lessonIndex: lesson == 'none'
-                          ? -1
-                          : (restart || lesson != null
-                                ? 0
-                                : (int.tryParse(saved ?? '') ?? 0)),
+                    builder: (_) => StatefulBuilder(
+                      builder: (context, update) => Workspace(
+                        store: practice,
+                        settings: trial,
+                        save: (next) async {
+                          await practice.savePreferences(next);
+                          if (context.mounted) update(() => trial = next);
+                        },
+                        lesson: lesson,
+                        lessonIndex: lesson == 'none'
+                            ? -1
+                            : (restart || lesson != null
+                                  ? 0
+                                  : (int.tryParse(saved ?? '') ?? 0)),
+                      ),
                     ),
                   ),
                 );
@@ -321,6 +328,7 @@ class _WorkspaceState extends State<Workspace> {
             target: lessonIndex < 0 ? null : steps[lessonIndex].target,
             child: switch (destinations[page]) {
               'Home' => WorkHome(
+                configure: () => configure(context),
                 store: widget.store,
                 settings: widget.settings,
                 openReports: () =>
@@ -339,7 +347,6 @@ class _WorkspaceState extends State<Workspace> {
               'Reports' => ReportPage(
                 store: widget.store,
                 settings: widget.settings,
-                savePeriod: widget.save,
               ),
               _ => _settingsPage(context),
             },
@@ -369,29 +376,57 @@ class _WorkspaceState extends State<Workspace> {
     ),
   );
 
+  void configure(BuildContext context) => Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => PayrollSetup(
+        store: widget.store,
+        settings: widget.settings,
+        save: widget.save,
+      ),
+    ),
+  );
+
   Widget _settingsPage(BuildContext context) => PageList(
     children: [
       Text(
         widget.settings.employee,
         style: Theme.of(context).textTheme.headlineSmall,
       ),
-      const Text(
-        'Update your details, default pay period, appearance and communication estimates.',
-      ),
-      if (!widget.store.practice)
-        FilledButton.tonalIcon(
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => Setup(
-                settings: widget.settings,
-                save: widget.save,
-                editing: true,
-              ),
-            ),
+      for (final (index, label, icon) in const [
+        (0, 'Personal information', Icons.person_outline),
+        (1, 'Pay-period configuration', Icons.date_range),
+        (4, 'Calendar and workweek', Icons.calendar_month),
+        (2, 'Communication time estimates', Icons.chat_outlined),
+        (5, 'Reporting preferences', Icons.description_outlined),
+        (3, 'Appearance', Icons.contrast),
+      ])
+        GuidedTarget(
+          index == 1 ? 'payroll' : 'setting_$index',
+          child: ListTile(
+            leading: Icon(icon),
+            title: Text(label),
+            subtitle: index == 1
+                ? Text(
+                    widget.settings.payroll.configured
+                        ? widget.settings.payroll.rules.last.frequency.label
+                        : 'Confirm your schedule',
+                  )
+                : null,
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => index == 1
+                ? configure(context)
+                : Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => Setup(
+                        settings: widget.settings,
+                        save: widget.save,
+                        category: index,
+                      ),
+                    ),
+                  ),
           ),
-          icon: const Icon(Icons.edit_outlined),
-          label: const Text('Edit settings'),
         ),
       if (widget.openPractice != null)
         OutlinedButton.icon(
@@ -440,7 +475,7 @@ class _WorkspaceState extends State<Workspace> {
             ),
           ),
           icon: const Icon(Icons.lock_outline),
-          label: const Text('App lock'),
+          label: const Text('Security · App lock'),
         ),
       TextButton(
         onPressed: () => showLicensePage(
@@ -495,9 +530,9 @@ Future<void> showHelp(
         'Home' =>
           'Use Timeclock to clock in and out. Today’s hours updates as you work. If you forgot to clock out, open Edit open session and enter the time you stopped.',
         'History' =>
-          'Choose a date and tap an entry to edit its notes or correct the time. Work with start and end times that overlap is counted once.',
+          'Choose Today, Pay period or All history. Select a date, then tap an entry to edit its notes or correct the time. Work with start and end times that overlap is counted once.',
         'Reports' =>
-          'Check the two-week dates that apply to your current report.',
+          'Choose a period or use custom dates for this report only. Check timers and reviews before exporting. Confirm submission after sending.',
         'Schedule' =>
           'Choose a day, then add or edit a caregiver shift. Start Scheduling Work tracks the time you spend scheduling. Shifts show planned caregiver hours.',
         _ =>
@@ -524,11 +559,12 @@ class Setup extends StatefulWidget {
     super.key,
     required this.settings,
     required this.save,
-    this.editing = false,
+    this.category,
   });
   final Preferences settings;
   final Future<void> Function(Preferences) save;
-  final bool editing;
+  final int? category;
+  bool get editing => category != null;
 
   @override
   State<Setup> createState() => _SetupState();
@@ -536,15 +572,36 @@ class Setup extends StatefulWidget {
 
 class _SetupState extends State<Setup> {
   late Preferences draft = widget.settings;
-  late int step = widget.editing ? 0 : draft.step;
+  late int step = widget.category ?? draft.step;
   final key = GlobalKey<FormState>();
   bool saving = false;
   String? error;
 
   Future<void> next(int target) async {
+    if (widget.editing) {
+      if (!key.currentState!.validate()) return;
+      setState(() => saving = true);
+      try {
+        await widget.save(draft);
+        if (mounted) {
+          feedback(context, 'Settings saved.');
+          Navigator.pop(context);
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            error = errorText(e);
+            saving = false;
+          });
+        }
+      }
+      return;
+    }
     if (target > step && !key.currentState!.validate()) return;
     if (step == 1 && target > step) {
-      final issue = payPeriodError(draft.payPeriodFor(DateTime.now()));
+      final issue = payPeriodError(
+        draft.selectedPayPeriod ?? draft.payPeriodFor(DateTime.now())!,
+      );
       if (issue != null) {
         setState(() => error = issue);
         return;
@@ -552,26 +609,28 @@ class _SetupState extends State<Setup> {
     }
     final completed = target == 4;
     final datesToSave =
-        payPeriodError(draft.payPeriodFor(DateTime.now())) == null
+        payPeriodError(
+              draft.selectedPayPeriod ?? draft.payPeriodFor(DateTime.now())!,
+            ) ==
+            null
         ? draft
-        : draft.withPayPeriod(widget.settings.payPeriodFor(DateTime.now()));
+        : draft.withPayPeriod(widget.settings.payPeriodFor(DateTime.now())!);
     final updated = datesToSave.copy({
       'step': completed ? 0 : target,
       'ready': completed || draft.ready,
+      if (completed && !draft.ready) ...{
+        'report_layout': 'combined',
+        'weekly_subtotals': false,
+      },
     });
     setState(() {
       saving = true;
       error = null;
     });
     try {
-      if (!widget.editing || completed) await widget.save(updated);
+      await widget.save(updated);
       if (!mounted) return;
-      if (completed && widget.editing) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Settings saved.')));
-        Navigator.pop(context);
-      } else if (!completed) {
+      if (!completed) {
         setState(() => step = target);
       }
     } catch (_) {
@@ -595,17 +654,21 @@ class _SetupState extends State<Setup> {
       key: key,
       child: PageList(
         children: [
-          LinearProgressIndicator(
-            value: (step + 1) / 4,
-            semanticsLabel: 'Step ${step + 1} of 4',
-          ),
-          Text('Step ${step + 1} of 4'),
+          if (!widget.editing) ...[
+            LinearProgressIndicator(
+              value: (step + 1) / 4,
+              semanticsLabel: 'Step ${step + 1} of 4',
+            ),
+            Text('Step ${step + 1} of 4'),
+          ],
           Text(
             const [
               'Your details',
               'Your pay period',
               'Communication estimates',
-              'Appearance and storage',
+              'Appearance',
+              'Calendar and workweek',
+              'Reporting preferences',
             ][step],
             style: Theme.of(context).textTheme.headlineMedium,
           ),
@@ -618,12 +681,14 @@ class _SetupState extends State<Setup> {
           FilledButton(
             onPressed: saving ? null : () => next(step + 1),
             child: Text(
-              step == 3
-                  ? (widget.editing ? 'Save settings' : 'Finish setup')
+              widget.editing
+                  ? 'Save settings'
+                  : step == 3
+                  ? 'Finish setup'
                   : 'Continue',
             ),
           ),
-          if (step > 0)
+          if (!widget.editing && step > 0)
             OutlinedButton(
               onPressed: saving ? null : () => next(step - 1),
               child: const Text('Back'),
@@ -665,10 +730,10 @@ class _SetupState extends State<Setup> {
     ],
     1 => [
       const Text(
-        'Choose the first and last dates your timesheet should cover. You can change them in Reports whenever a new pay period begins.',
+        'Choose your first and last dates. After setup, tap Confirm pay schedule on Home to set automatic or individual periods.',
       ),
       PayPeriodDateFields(
-        period: draft.payPeriodFor(DateTime.now()),
+        period: draft.selectedPayPeriod ?? draft.payPeriodFor(DateTime.now())!,
         onChanged: (selected) => setState(() {
           draft = draft.withPayPeriod(selected);
           error = null;
@@ -702,23 +767,54 @@ class _SetupState extends State<Setup> {
           },
         ),
     ],
-    _ => [
+    5 => [
       const Text(
-        'Your records stay on this device. Keep a backup somewhere you can reach if it is lost or replaced.',
+        'Timesheet for employer puts the whole pay period on one sheet.',
       ),
       DropdownButtonFormField<String>(
-        initialValue: draft.appearance,
-        decoration: const InputDecoration(labelText: 'Appearance'),
-        items: const [
-          DropdownMenuItem(value: 'system', child: Text('Match device')),
-          DropdownMenuItem(value: 'light', child: Text('Light')),
-          DropdownMenuItem(value: 'dark', child: Text('Dark')),
+        isExpanded: true,
+        initialValue: draft.reportLayout,
+        decoration: const InputDecoration(labelText: 'Default workbook'),
+        items: [
+          for (final layout in [
+            ReportLayout.combined,
+            ReportLayout.clean,
+            ReportLayout.standard,
+          ])
+            DropdownMenuItem(value: layout.name, child: Text(layout.label)),
         ],
         onChanged: (value) {
-          if (value != null) change('appearance', value);
+          if (value != null) change('report_layout', value);
         },
       ),
-      if (widget.editing)
+      SwitchListTile(
+        title: const Text('Include weekly subtotals'),
+        subtitle: const Text(
+          'Show workweek totals in Reports and new Excel timesheets. Period dates and totals stay the same.',
+        ),
+        value: draft.weeklySubtotals,
+        onChanged: (value) => change('weekly_subtotals', value),
+      ),
+    ],
+    _ => [
+      if (step == 3) ...[
+        const Text(
+          'Your records stay on this device. Keep a backup somewhere you can reach if it is lost or replaced.',
+        ),
+        DropdownButtonFormField<String>(
+          initialValue: draft.appearance,
+          decoration: const InputDecoration(labelText: 'Appearance'),
+          items: const [
+            DropdownMenuItem(value: 'system', child: Text('Match device')),
+            DropdownMenuItem(value: 'light', child: Text('Light')),
+            DropdownMenuItem(value: 'dark', child: Text('Dark')),
+          ],
+          onChanged: (value) {
+            if (value != null) change('appearance', value);
+          },
+        ),
+      ],
+      if (step == 4)
         DropdownButtonFormField<int>(
           initialValue: draft.workweek,
           decoration: const InputDecoration(

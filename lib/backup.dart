@@ -244,6 +244,7 @@ class BackupData {
         throw const FormatException('Backup settings are invalid.');
       }
       prefs.anchor;
+      prefs.validatePayroll();
     }
     for (final row in tables['report_revisions']!) {
       final snapshot = ReportSnapshot(

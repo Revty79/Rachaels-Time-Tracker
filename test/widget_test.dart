@@ -1,3 +1,4 @@
+import 'package:rachaels_timeclock/calendar.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -90,7 +91,7 @@ void main() {
         }
         if (label == 'Reports') {
           expect(
-            find.text('Change Pay Period Dates').hitTestable(),
+            find.text('Custom report dates').hitTestable(),
             findsOneWidget,
           );
           expect(find.text('Export Timesheet').hitTestable(), findsOneWidget);
@@ -101,7 +102,11 @@ void main() {
     expect(find.text('Received Text'), findsNothing);
     expect(find.text('Sent Text'), findsNothing);
     final batch = find.text('Batch texts');
-    await tester.ensureVisible(batch);
+    await tester.scrollUntilVisible(
+      batch,
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pump();
     await tester.tap(batch);
     await settle();
@@ -117,7 +122,7 @@ void main() {
     await settle();
     await tester.tap(find.widgetWithText(NavigationDestination, 'Reports'));
     await settle();
-    await tester.tap(find.text('Change Pay Period Dates'));
+    await tester.tap(find.text('Custom report dates'));
     await settle();
 
     Future<void> enterDate(String label, String date) async {
@@ -137,14 +142,13 @@ void main() {
 
     await enterDate('Pay period begins', '12/16/2026');
     await enterDate('Pay period ends', '12/31/2026');
-    await tap('Save Dates');
+    await tap('Use dates');
     final selected = await tester.runAsync(
       () => store!.preferences(DateTime.now()),
     );
-    expect(selected!.selectedPayPeriod, (
-      first: DateTime.utc(2026, 12, 16),
-      last: DateTime.utc(2026, 12, 31),
-    ));
+    // Browsing a custom range must never change payroll settings.
+    expect(selected!.selectedPayPeriod!.dayCount, 1);
+    expect(selected.payroll.configured, isFalse);
     await tester.tap(find.text('Export Timesheet'));
     await settle();
     await tap('Preview Timesheet');
@@ -224,6 +228,11 @@ void main() {
       expect(find.text('Practice Mode'), findsNothing);
       expect(await tester.runAsync(real.workRecords), isEmpty);
       await tap(find.widgetWithText(NavigationDestination, 'Settings'));
+      await tester.scrollUntilVisible(
+        find.text('Help and learning'),
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tap(find.text('Help and learning'));
       await tap(find.text('Start or resume tour'));
       expect(find.textContaining('Practice lesson • 2 of'), findsOneWidget);

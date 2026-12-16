@@ -34,7 +34,7 @@ Uint8List makeScheduleWorkbook(
     14,
     14,
     17,
-  ], singlePage: true);
+  ], frozen: 7);
   for (final sheet in [detail, totals]) {
     sheet.title(
       practice
@@ -68,22 +68,26 @@ Uint8List makeScheduleWorkbook(
       7,
       (i) => shift.secondsOn(daysAfter(day, i)),
     ).fold(0, (a, b) => a + b);
-    detail.row([
-      schedule.name(shift.caregiver),
-      ExcelValue.date(plan.day),
-      ExcelValue.date(
-        plan.end < plan.start ? daysAfter(plan.day, 1) : plan.day,
-      ),
-      ExcelValue.clock(clock(plan.start)),
-      ExcelValue.clock(clock(plan.end)),
-      ExcelValue.time(seconds),
-      shift.row['label'],
-      shift.caregiver == null
-          ? 'Unassigned'
-          : conflicts.contains(shift.id)
-          ? 'Overlapping shifts'
-          : '',
-    ], style: index.isOdd ? RowStyle.alternate : RowStyle.plain);
+    detail.row(
+      [
+        schedule.name(shift.caregiver),
+        ExcelValue.date(plan.day),
+        ExcelValue.date(
+          plan.end < plan.start ? daysAfter(plan.day, 1) : plan.day,
+        ),
+        ExcelValue.clock(clock(plan.start)),
+        ExcelValue.clock(clock(plan.end)),
+        ExcelValue.time(seconds),
+        ExcelValue(shift.row['label'] as String, ExcelFormat.timeNote),
+        shift.caregiver == null
+            ? 'Unassigned'
+            : conflicts.contains(shift.id)
+            ? 'Overlapping shifts'
+            : '',
+      ],
+      style: index.isOdd ? RowStyle.alternate : RowStyle.plain,
+      height: 18.0 + 14.0 * ((shift.row['label'] as String).length ~/ 23),
+    );
   }
   totals.heading([
     'Caregiver',
@@ -93,14 +97,19 @@ Uint8List makeScheduleWorkbook(
   final weekly = schedule.hoursFor(day, 7);
   for (final (index, entry) in weekly.entries.indexed) {
     final line = totals.next;
-    totals.row([
-      schedule.name(entry.key),
-      for (var i = 0; i < 7; i++)
-        ExcelValue.time(
-          schedule.hoursFor(daysAfter(day, i), 1)[entry.key] ?? 0,
-        ),
-      ExcelValue.time(entry.value, 'SUM(C$line:I$line)'),
-    ], style: index.isOdd ? RowStyle.alternate : RowStyle.plain);
+    totals.row(
+      [
+        schedule.name(entry.key),
+        for (var i = 0; i < 7; i++)
+          ExcelValue.time(
+            schedule.hoursFor(daysAfter(day, i), 1)[entry.key] ?? 0,
+          ),
+        ExcelValue.time(entry.value, 'SUM(C$line:I$line)'),
+      ],
+      style: index.isOdd ? RowStyle.alternate : RowStyle.plain,
+      height: 18,
+    );
   }
+  totals.fitShortReport();
   return writeWorkbook([detail, totals]);
 }

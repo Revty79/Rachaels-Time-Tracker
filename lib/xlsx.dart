@@ -9,6 +9,8 @@ import 'report_data.dart';
 import 'store.dart';
 import 'work.dart';
 
+part 'payroll_workbook.dart';
+
 const _sheetNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const _relNs =
     'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -45,6 +47,10 @@ enum ExcelFormat {
   wrap,
   shortDate,
   timeNote,
+  headline,
+  caption,
+  wall,
+  quantity,
 }
 
 enum RowStyle { plain, alternate, heading, subtotal, title, total }
@@ -85,13 +91,32 @@ class ExcelSheet {
     this.widths, {
     this.frozen = 0,
     this.singlePage = false,
+    this.portrait = false,
   });
   final String name;
   final List<double> widths;
-  final int frozen;
-  final bool singlePage;
+  int frozen;
+  final bool portrait;
+  final merges = <String>[];
+  void span(String from, String to) => merges.add('$from$next:$to$next');
+  bool singlePage;
   final rows = <ExcelRow>[const ExcelRow([])];
   int get next => rows.length + 1;
+  void comments(String value) {
+    for (final (i, part) in _paragraphs(value, 45).indexed) {
+      span('C', endColumn);
+      row([
+        i == 0 ? 'Employee comments' : 'Continued',
+        ExcelValue(part, ExcelFormat.wrap),
+      ], height: _height(part, 45) + 8);
+    }
+  }
+
+  void fitShortReport() {
+    final points = rows.fold<double>(0, (s, r) => s + r.height);
+    singlePage = points <= (portrait ? 790 : 680);
+  }
+
   String get endColumn => String.fromCharCode(65 + widths.length);
   void title(String title) {
     rows.add(
@@ -141,12 +166,14 @@ class ExcelSheet {
       if (row.cells.isEmpty) continue;
       out.write('<row r="${index + 1}" ht="${row.height}" customHeight="1">');
       for (final (col, cell) in row.cells.indexed) {
-        if (cell == null) continue;
+        if (cell == null && row.style == RowStyle.plain) continue;
         final ref = '${String.fromCharCode(66 + col)}${index + 1}';
-        final value = cell is ExcelValue ? cell : ExcelValue(cell);
+        final value = cell is ExcelValue ? cell : ExcelValue(cell ?? '');
         final style =
             row.style.index * ExcelFormat.values.length + value.format.index;
-        if (value.value is num) {
+        if (cell == null) {
+          out.write('<c r="$ref" s="$style"/>');
+        } else if (value.value is num) {
           out.write(
             '<c r="$ref" s="$style">${value.formula == null ? '' : '<f>${_escape(value.formula!)}</f>'}<v>${value.value}</v></c>',
           );
@@ -158,9 +185,17 @@ class ExcelSheet {
       }
       out.write('</row>');
     }
+    out.write('</sheetData>');
+    if (merges.isNotEmpty) {
+      out.write('<mergeCells count="${merges.length}">');
+      for (final m in merges) {
+        out.write('<mergeCell ref="$m"/>');
+      }
+      out.write('</mergeCells>');
+    }
     out.write(
-      '</sheetData><printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0.1" footer="0.1"/>'
-      '<pageSetup paperSize="1" orientation="landscape" fitToWidth="1" fitToHeight="${singlePage ? 1 : 0}"/></worksheet>',
+      '<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.25" bottom="0.45" header="0.1" footer="0.18"/>'
+      '<pageSetup paperSize="1" orientation="${portrait ? "portrait" : "landscape"}" fitToWidth="1" fitToHeight="${singlePage ? 1 : 0}"/><headerFooter><oddFooter>&amp;L&amp;A&amp;RPage &amp;P of &amp;N</oddFooter></headerFooter></worksheet>',
     );
     return out.toString();
   }
@@ -169,12 +204,12 @@ class ExcelSheet {
 String _styles() {
   final out = StringBuffer(_xml)
     ..write(
-      '<styleSheet xmlns="$_sheetNs"><numFmts count="5">'
+      '<styleSheet xmlns="$_sheetNs"><numFmts count="6">'
       '<numFmt numFmtId="164" formatCode="ddd, mmm d, yyyy"/>'
       '<numFmt numFmtId="165" formatCode="[h]:mm:ss"/>'
       '<numFmt numFmtId="166" formatCode="0.0##"/>'
       '<numFmt numFmtId="167" formatCode="h:mm:ss AM/PM"/>'
-      '<numFmt numFmtId="168" formatCode="yyyy-mm-dd"/></numFmts>',
+      '<numFmt numFmtId="168" formatCode="yyyy-mm-dd"/><numFmt numFmtId="169" formatCode="hh:mm:ss"/></numFmts>',
     );
   out.write('<fonts count="4">');
   for (final (index, color) in [
@@ -213,19 +248,23 @@ String _styles() {
     for (final format in ExcelFormat.values) {
       final code = switch (format) {
         ExcelFormat.date => 164,
-        ExcelFormat.duration => 165,
+        ExcelFormat.duration || ExcelFormat.headline => 165,
+        ExcelFormat.wall => 169,
+        ExcelFormat.quantity => 1,
         ExcelFormat.miles => 166,
         ExcelFormat.clock => 167,
         ExcelFormat.shortDate => 168,
         _ => 0,
       };
-      final alignment = style == RowStyle.heading
+      final alignment = format == ExcelFormat.caption
+          ? 'right'
+          : style == RowStyle.heading
           ? 'center'
           : code == 0 || code == 164 || code == 168
           ? 'left'
           : 'right';
       out.write(
-        '<xf numFmtId="$code" fontId="$font" fillId="$fill" borderId="$border" xfId="0" applyNumberFormat="1" applyAlignment="1">'
+        '<xf numFmtId="$code" fontId="${format == ExcelFormat.headline ? 3 : font}" fillId="$fill" borderId="$border" xfId="0" applyNumberFormat="1" applyAlignment="1">'
         '<alignment horizontal="$alignment" vertical="center"'
         '${style == RowStyle.heading || format == ExcelFormat.wrap || format == ExcelFormat.timeNote ? ' wrapText="1"' : ''}'
         '${format == ExcelFormat.timeNote ? ' indent="1"' : ''}/></xf>',
@@ -276,7 +315,7 @@ Uint8List writeWorkbook(List<ExcelSheet> sheets) {
     );
     if (sheet.frozen > 0) {
       names.write(
-        '<definedName name="_xlnm.Print_Titles" localSheetId="$i">${_escape(name)}!\$1:\$${sheet.frozen}</definedName>',
+        '<definedName name="_xlnm.Print_Titles" localSheetId="$i">${_escape(name)}!\$${sheet.frozen}:\$${sheet.frozen}</definedName>',
       );
     }
     add('xl/worksheets/sheet${i + 1}.xml', sheet.worksheet());
@@ -302,21 +341,7 @@ void _heading(
   DateTime generated,
 ) {
   sheet.title(practice ? 'PRACTICE REPORT - $title' : title);
-  sheet.row([
-    'Employee',
-    data.employee,
-    null,
-    'Generated',
-    ExcelValue.date(generated, compact: true),
-  ]);
-  sheet.row(['Employer', data.employer, null, 'Revision', revision]);
-  sheet.row([
-    'Pay period begins',
-    ExcelValue.date(data.first, compact: true),
-    null,
-    'Pay period ends',
-    ExcelValue.date(data.last, compact: true),
-  ]);
+  _identity(sheet, data, revision, generated);
   if (data.needsReview) {
     sheet.row(['DRAFT - Open timers or entries need review.']);
   }
@@ -336,7 +361,7 @@ ExcelSheet _timesheet(
     19,
     67,
     15,
-  ], singlePage: data.period.dayCount <= 16);
+  ], frozen: data.needsReview ? 9 : 8);
   _heading(sheet, 'Timesheet', data, practice, revision, generated);
   sheet.heading([
     'Reporting date',
@@ -349,6 +374,7 @@ ExcelSheet _timesheet(
   final subtotalRows = <int>[];
   final days = data.days;
   final details = data.timeDetails();
+  final dailyStart = sheet.next;
   for (final (from, end) in data.weeks) {
     final firstRow = sheet.next;
     for (var i = from; i < end; i++) {
@@ -370,6 +396,7 @@ ExcelSheet _timesheet(
         height: _height(note, 65),
       );
     }
+    if (!data.weeklySubtotals) continue;
     final lastRow = sheet.next - 1;
     subtotalRows.add(sheet.next);
     int sum(String key) =>
@@ -388,8 +415,10 @@ ExcelSheet _timesheet(
       height: 17,
     );
   }
-  String rollup(String col) =>
-      'SUM(${subtotalRows.map((row) => '$col$row').join(',')})';
+  final dailyEnd = sheet.next - 1;
+  String rollup(String col) => !data.weeklySubtotals
+      ? 'SUM($col$dailyStart:$col$dailyEnd)'
+      : 'SUM(${subtotalRows.map((row) => '$col$row').join(',')})';
   sheet.row(
     [
       'Pay-period total',
@@ -403,10 +432,7 @@ ExcelSheet _timesheet(
     height: 20,
   );
   sheet.row([]);
-  sheet.row([
-    'Employee comments',
-    if (comments.isNotEmpty) ExcelValue(comments, ExcelFormat.wrap),
-  ], height: comments.isEmpty ? 18 : _height(comments, 24));
+  sheet.comments(comments);
   sheet.row([
     'Employee signature',
     '',
@@ -414,7 +440,34 @@ ExcelSheet _timesheet(
     '',
     'Approval date',
   ], height: 23);
+  sheet.fitShortReport();
   return sheet;
+}
+
+// Limit wrapped text to printable chunks without repeating any numeric cells.
+List<String> _paragraphs(String text, int width) {
+  final result = <String>[];
+  final chunk = <String>[];
+  var used = 0;
+  void flush() {
+    if (chunk.isNotEmpty) result.add(chunk.join('\n'));
+    chunk.clear();
+    used = 0;
+  }
+
+  for (final line in text.split('\n')) {
+    final runes = line.runes.toList();
+    for (var i = 0; i <= runes.length; i += width * 16) {
+      final end = (i + width * 16).clamp(0, runes.length);
+      final count = ((end - i) / width).ceil().clamp(1, 16);
+      if (used + count > 16) flush();
+      chunk.add(String.fromCharCodes(runes, i, end));
+      used += count;
+      if (end == runes.length) break;
+    }
+  }
+  flush();
+  return result;
 }
 
 double _height(String notes, int width) =>
@@ -445,7 +498,7 @@ ExcelSheet _activity(
     15,
     20,
     14,
-  ], singlePage: data.period.dayCount <= 31);
+  ], frozen: data.needsReview ? 10 : 9);
   _heading(
     sheet,
     'Daily activity summary',
@@ -515,18 +568,18 @@ ExcelSheet _supporting(
   DateTime generated,
 ) {
   final sheet = ExcelSheet('Supporting work', [
-    25,
-    24,
-    16,
+    23,
+    21,
+    11,
+    17,
+    14,
+    12,
+    12,
+    12,
+    14,
+    11,
     19,
-    12,
-    16,
-    14,
-    14,
-    18,
-    12,
-    20,
-    56,
+    32,
   ], frozen: data.needsReview ? 10 : 9);
   _heading(
     sheet,
@@ -555,7 +608,8 @@ ExcelSheet _supporting(
   ]);
   final first = sheet.next;
   for (final (index, row) in data.detailRows().indexed) {
-    final notes = row['notes'] as String;
+    final chunks = _paragraphs(row['notes'] as String, 22);
+    final notes = chunks.first;
     final activity = row['activity'] as String;
     final category = row['category'] as String?;
     final label =
@@ -566,8 +620,8 @@ ExcelSheet _supporting(
       [
         ExcelValue.date(excelDay(row)),
         ExcelValue(label, ExcelFormat.wrap),
-        ExcelValue.clock(row['start'] as String?),
-        ExcelValue.clock(row['end'] as String?),
+        _wall(row['start']),
+        _wall(row['end']),
         communicationLabels.containsKey(row['kind']) ? row['quantity'] : null,
         if (row['estimate'] == null)
           null
@@ -577,12 +631,20 @@ ExcelSheet _supporting(
         ExcelValue.time(row['actual'] as int),
         ExcelValue.time(row['estimated'] as int),
         ExcelValue.distance(row['miles'] as int),
-        row['status'],
+        ExcelValue(row['status'] ?? '', ExcelFormat.timeNote),
         ExcelValue(notes, ExcelFormat.wrap),
       ],
-      height: _height(notes, 50).clamp(_height(label, 23), 400),
+      height:
+          _height(notes, 22).clamp(_height(label, 16).clamp(28, 390), 390) + 4,
       style: index.isOdd ? RowStyle.alternate : RowStyle.plain,
     );
+    for (final chunk in chunks.skip(1)) {
+      sheet.row([
+        'Notes continued',
+        ...List.filled(10, null),
+        ExcelValue(chunk, ExcelFormat.wrap),
+      ], height: _height(chunk, 22) + 4);
+    }
   }
   final last = sheet.next - 1;
   String? sum(String col) => first > last ? null : 'SUM($col$first:$col$last)';
@@ -617,7 +679,13 @@ Uint8List makeReport(
     _timesheet(data, practice, revision, generated, comments),
     _activity(data, practice, revision, generated),
   ],
-  if (layout != ReportLayout.standard)
+  if (layout == ReportLayout.clean || layout == ReportLayout.combined)
+    _payrollSheet(data, practice, revision, generated, comments),
+  if (layout == ReportLayout.clean) ...[
+    _detailSheet(data, practice),
+    _tripSheet(data, practice),
+  ],
+  if (layout.supportingNotes || layout == ReportLayout.personal)
     _supporting(data, practice, revision, generated),
 ]);
 

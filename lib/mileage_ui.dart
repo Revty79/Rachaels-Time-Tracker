@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'calendar.dart';
+import 'payroll_ui.dart';
 import 'main.dart' show PageList;
 import 'mileage.dart';
 import 'store.dart';
@@ -260,7 +261,7 @@ class _MileageHistoryState extends State<MileageHistory> {
     final period = widget.settings.payPeriodFor(day);
     final (from, to) = switch (window) {
       1 => (week, daysAfter(week, 6)),
-      2 => (period.first, period.last),
+      2 => (period?.first ?? day, period?.last ?? day),
       3 => (
         DateTime.utc(day.year, day.month),
         DateTime.utc(day.year, day.month + 1, 0),
@@ -305,6 +306,10 @@ class _MileageHistoryState extends State<MileageHistory> {
                     ),
                 ],
               ),
+              if (window == 2 && period == null)
+                Text(
+                  '${coverageMessage(widget.settings, day)} Showing one day.',
+                ),
               Text(
                 '${dayLabel(from)} – ${dayLabel(to)} • ${miles(mileageUnits(trips))} miles',
                 style: Theme.of(context).textTheme.titleLarge,

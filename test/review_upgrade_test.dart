@@ -19,10 +19,24 @@ void main() {
   final tomorrow = stamp + 86400000;
   setUp(() async => folder = await Directory.systemTemp.createTemp());
   tearDown(() async => folder.delete(recursive: true));
-  Future<Store> open({bool practice = false}) => Store.open(
+  // Reproduce the archived 1.0.8 upgrader only for its original regression suite.
+  Future<Store> open({bool practice = false}) async => Store(
+    await databaseFactoryFfi.openDatabase(
+      path.join(folder.path, practice ? 'practice.sqlite' : 'timeclock.sqlite'),
+      options: OpenDatabaseOptions(
+        version: 9,
+        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+        onCreate: (db, to) => Store.migrate(db, 0, to),
+        onUpgrade: (db, from, to) => Store.migrate(
+          db,
+          from,
+          to,
+          practice: practice,
+          replay108Fixture: true,
+        ),
+      ),
+    ),
     practice: practice,
-    directory: folder.path,
-    factory: databaseFactoryFfi,
   );
 
   Future<Database> seed({bool practice = false}) async {
@@ -305,7 +319,7 @@ void main() {
           options: OpenDatabaseOptions(
             version: Store.schemaVersion,
             onUpgrade: (db, from, to) async {
-              await Store.migrate(db, from, to);
+              await Store.migrate(db, from, to, replay108Fixture: true);
               final receipt = (await db.query('review_upgrade')).single;
               final bytes = await File(
                 path.join(folder.path, receipt['backup_name'] as String),

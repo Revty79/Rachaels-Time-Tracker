@@ -5,6 +5,8 @@ import 'calendar.dart';
 import 'guidance.dart';
 import 'main.dart' show PageList;
 import 'mileage.dart';
+import 'payroll.dart';
+import 'payroll_ui.dart';
 import 'mileage_ui.dart';
 import 'report_data.dart';
 import 'report_ui.dart';
@@ -15,25 +17,17 @@ import 'store.dart';
 import 'work.dart';
 import 'work_ui.dart';
 
-class DashboardData {
-  DashboardData(this.schedule, this.reports, this.trips, this.lastReview);
+class DashboardData extends PeriodIndex {
+  DashboardData(this.schedule, this.lastReview, PeriodIndex index)
+    : super(index.reports, index.trips, index.changed);
   final ScheduleData schedule;
-  final List<RowData> reports;
-  final List<RowData> trips;
   final String? lastReview;
-
   static Future<DashboardData> load(Store store, DateTime day) async {
-    final values = await Future.wait<Object?>([
-      store.scheduleData(),
-      store.reportIndex(),
-      store.mileageRecords(),
-      store.learningValue('daily-${dayKey(day)}'),
-    ]);
+    final index = await PeriodIndex.load(store, await store.preferences(day));
     return DashboardData(
-      values[0] as ScheduleData,
-      values[1] as List<RowData>,
-      values[2] as List<RowData>,
-      values[3] as String?,
+      await store.scheduleData(),
+      await store.learningValue('daily-${dayKey(day)}'),
+      index,
     );
   }
 
@@ -47,68 +41,179 @@ class DashboardData {
         ? 'Reviewed today'
         : 'Records changed since your review';
   }
+}
 
-  String periodStatus(PayPeriod period) => switch (reports
-      .where((row) => reportPeriod(row) == period)
-      .firstOrNull?['status']) {
-    'submitted' => 'Submitted',
-    'reopened' => 'Reopened for corrections',
-    'draft' => 'Draft saved',
-    _ => 'No report generated',
-  };
+class PeriodSummary extends StatelessWidget {
+  const PeriodSummary({
+    super.key,
+    required this.store,
+    required this.settings,
+    required this.day,
+    required this.now,
+    required this.source,
+    required this.work,
+    required this.refresh,
+    required this.openReports,
+    this.configure,
+  });
+  final Store store;
+  final Preferences settings;
+  final DateTime day;
+  final int now;
+  final Future<DashboardData> source;
+  final List<RowData> work;
+  final VoidCallback refresh, openReports;
+  final VoidCallback? configure;
 
-  List<PayPeriod> pending(
-    DateTime today,
-    Preferences settings,
-    List<RowData> work,
-    int now,
-  ) {
-    final current = settings.payPeriodFor(today);
-    final candidates = {
-      for (final row in reports)
-        if (row['status'] != 'submitted' &&
-            reportPeriod(row) != current &&
-            reportPeriod(row).last.isBefore(today))
-          reportPeriod(row),
-    };
-    if (settings.selectedPayPeriod != null) {
-      return candidates.toList()..sort((a, b) => b.first.compareTo(a.first));
-    }
-    final anchor = settings.anchor;
-    void add(String value) {
-      final start = periodStart(DateTime.parse('${value}T00:00:00Z'), anchor);
-      final period = payPeriodStarting(start);
-      if (start.isBefore(current.first) &&
-          periodStatus(period) != 'Submitted') {
-        candidates.add(period);
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: source,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return const Text('Pay details unavailable. Return to Home to retry.');
       }
-    }
-
-    for (final row in work) {
-      add(row['local_day'] as String);
-      if (row['start_at'] != null) {
-        final last = localAt(
-          (row['end_at'] as int? ?? now) - 1,
-          row['zone'] as String,
+      final data = snapshot.data;
+      if (data == null) return const LinearProgressIndicator();
+      final period = settings.payPeriodFor(day);
+      final pending = data.pending(day, settings, work, now);
+      final unassigned = data.uncovered(day, settings, work, now);
+      final timers = work.where(ongoing).length;
+      final n = work.where(needsTimeReview).length;
+      final progress = period == null
+          ? 0
+          : day.difference(period.first).inDays + 1;
+      final days = period == null
+          ? <DayTotals>[]
+          : calculate(work, period.first, period.dayCount, now);
+      final actual = days.fold(0, (s, d) => s + d.actual);
+      final extra = days.fold(0, (s, d) => s + d.estimated);
+      Future<void> history(int mode, [String? filter]) async {
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => Scaffold(
+              appBar: AppBar(title: Text(practiceTitle(store, 'History'))),
+              body: WorkHistory(
+                store: store,
+                settings: settings,
+                initialMode: mode,
+                initialFilter: filter,
+              ),
+            ),
+          ),
         );
-        final end = periodStart(last, anchor);
-        for (
-          var from = daysAfter(
-            periodStart(DateTime.parse(row['local_day'] as String), anchor),
-            defaultPayPeriodDays,
-          );
-          !from.isAfter(end) && from.isBefore(current.first);
-          from = daysAfter(from, defaultPayPeriodDays)
-        ) {
-          add(dayKey(from));
-        }
+        refresh();
       }
-    }
-    for (final trip in trips) {
-      add(trip['local_day'] as String);
-    }
-    return candidates.toList()..sort((a, b) => b.first.compareTo(a.first));
-  }
+
+      return GuidedTarget(
+        'pay_period',
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (period != null) ...[
+                  InkWell(
+                    onTap: () => history(1),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Current pay period',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        Text('${period.label}  ›'),
+                        const SizedBox(height: 6),
+                        LinearProgressIndicator(
+                          value: progress / period.dayCount,
+                          semanticsLabel: 'Day $progress of ${period.dayCount}',
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Day $progress of ${period.dayCount}  ·  Accepted time${timers > 0 ? " (live)" : ""}',
+                        ),
+                        Text(
+                          '${liveLabel(actual + extra)} total  ·  ${miles(mileageUnits(tripsBetween(data.trips, period.first, period.last)))} miles',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        Text(
+                          '${liveLabel(actual)} recorded  +  ${liveLabel(extra)} additional',
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else
+                  Text(coverageMessage(settings, day)),
+                if (configure != null &&
+                    (!settings.payroll.configured ||
+                        period == null ||
+                        settings.payroll.rules.last.expires == period.after))
+                  TextButton(
+                    onPressed: configure,
+                    child: Text(
+                      settings.payroll.configured
+                          ? 'Add payroll dates'
+                          : 'Confirm pay schedule',
+                    ),
+                  ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: () => history(2, 'Needs review'),
+                      child: Text('$n need review'),
+                    ),
+                    TextButton(
+                      onPressed: () => history(2, 'Active timers'),
+                      child: Text('$timers active timers'),
+                    ),
+                    TextButton(
+                      onPressed: openReports,
+                      child: Text(
+                        pending.isEmpty
+                            ? 'View reports'
+                            : '${pending.length} awaiting submission',
+                      ),
+                    ),
+                  ],
+                ),
+                if (unassigned.isNotEmpty)
+                  TextButton(
+                    onPressed: () => history(2, 'Outside schedule'),
+                    child: Text(
+                      '${unassigned.length} earlier work dates need payroll dates',
+                    ),
+                  ),
+                for (final dates in data.changed)
+                  TextButton(
+                    onPressed: () async {
+                      await Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => Scaffold(
+                            appBar: AppBar(
+                              title: const Text('Submitted report'),
+                            ),
+                            body: ReportPage(
+                              store: store,
+                              settings: settings,
+                              initial: dates,
+                            ),
+                          ),
+                        ),
+                      );
+                      refresh();
+                    },
+                    child: Text('Submitted records changed · ${dates.label}'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class DashboardDetails extends StatelessWidget {
@@ -253,14 +358,6 @@ class DashboardDetails extends StatelessWidget {
             'end_note',
           ].every((name) => (row[name] as String? ?? '').isEmpty);
       final noNotes = todaysWork.where(missingNotes).toList();
-      final selectedPeriod = settings.payPeriodFor(day);
-      final first = selectedPeriod.first;
-      final last = selectedPeriod.last;
-      final count = selectedPeriod.dayCount;
-      final progress = day.difference(first).inDays + 1;
-      final period = calculate(work, first, count, now);
-      final actual = period.fold(0, (total, item) => total + item.actual);
-      final estimated = period.fold(0, (total, item) => total + item.estimated);
       final review = data.reviewStatus(day, work, now: now);
       final pending = data.pending(day, settings, work, now);
       final attention =
@@ -390,7 +487,7 @@ class DashboardDetails extends StatelessWidget {
                       ? 'You’re caught up.'
                       : '$attention ${attention == 1 ? 'item' : 'items'} to check',
                 ),
-                initiallyExpanded: attention > 0,
+                initiallyExpanded: attention > 0 && attention <= 3,
                 children: [
                   for (final row in questionable)
                     ListTile(
@@ -458,56 +555,6 @@ class DashboardDetails extends StatelessWidget {
                   TextButton(
                     onPressed: openSchedule,
                     child: const Text('Open Schedule'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          GuidedTarget(
-            'pay_period',
-            child: Card(
-              child: ExpansionTile(
-                title: const Text('Selected pay period'),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${dayLabel(first)} – ${dayLabel(last)}\n${data.periodStatus(selectedPeriod)}',
-                    ),
-                    Text(
-                      '${hours(actual + estimated)} • ${miles(mileageUnits(tripsBetween(data.trips, first, last)))} miles',
-                    ),
-                    if (progress >= 1 && progress <= count) ...[
-                      const SizedBox(height: 5),
-                      LinearProgressIndicator(
-                        value: progress / count,
-                        semanticsLabel: 'Day $progress of $count',
-                      ),
-                    ],
-                  ],
-                ),
-                children: [
-                  ListTile(
-                    title: const Text('Actual working time'),
-                    trailing: Text(hours(actual)),
-                  ),
-                  ListTile(
-                    title: const Text('Additional estimated time'),
-                    trailing: Text(hours(estimated)),
-                  ),
-                  ListTile(
-                    title: const Text('Combined working time'),
-                    trailing: Text(hours(actual + estimated)),
-                  ),
-                  ListTile(
-                    title: const Text('Business mileage'),
-                    trailing: Text(
-                      '${miles(mileageUnits(tripsBetween(data.trips, first, last)))} miles',
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: openReports,
-                    child: const Text('View pay period'),
                   ),
                 ],
               ),

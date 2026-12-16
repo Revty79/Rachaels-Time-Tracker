@@ -33,11 +33,14 @@ void main() {
         'zone': zone,
         'category': 'Other work',
       };
-      var settings = (await store.preferences(first)).copy({
-        'employee': 'Rachael QA',
-        'employer': 'QA Employer',
-        'ready': true,
-      });
+      var settings = (await store.preferences(first))
+          .withPayPeriod(payPeriodStarting(first))
+          .copy({
+            'employee': 'Rachael QA',
+            'employer': 'QA Employer',
+            'weekly_subtotals': true,
+            'ready': true,
+          });
       await store.savePreferences(settings);
       for (var i = 0; i < 14; i++) {
         await store.clockIn(Moment(at(i, 9), zone));

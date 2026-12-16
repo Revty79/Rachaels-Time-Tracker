@@ -9,6 +9,7 @@ import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'calendar.dart';
+import 'payroll.dart';
 import 'store.dart';
 
 typedef RowData = Map<String, Object?>;
@@ -486,6 +487,31 @@ bool appliesToDay(RowData row, DateTime day, int now) {
       (from < midnight(daysAfter(day, 1), zone) && to > midnight(day, zone));
 }
 
+/// Include every civil date touched, even for an open clock, but never the
+/// following day for an interval that stops exactly at midnight.
+PayPeriod workDates(RowData row, int now) {
+  final first = payrollDate(row['local_day'] as String);
+  final start = row['start_at'] as int?;
+  final stop = row['end_at'] as int? ?? now;
+  if (start == null || stop <= start) return (first: first, last: first);
+  final last = civil(localAt(stop - 1, row['zone'] as String));
+  return (first: first, last: last.isBefore(first) ? first : last);
+}
+
+Set<DateTime> activityDates(List<RowData> work, List<RowData> trips, int now) =>
+    {
+      for (final row in work.where(activeWork))
+        for (final date in datesOf(workDates(row, now))) date,
+      for (final row in trips)
+        if (row['deleted'] != 1) payrollDate(row['local_day'] as String),
+    };
+
+Iterable<DateTime> datesOf(PayPeriod period) sync* {
+  for (var d = period.first; !d.isAfter(period.last); d = daysAfter(d, 1)) {
+    yield d;
+  }
+}
+
 class DayTotals {
   const DayTotals({
     this.actual = 0,
@@ -550,7 +576,10 @@ List<DayTotals> calculate(
     if (!activeWork(row)) continue;
     final needsReview = needsTimeReview(row);
     if (row['start_at'] != null && !needsReview) intervals.add(row);
-    for (var index = 0; index < days; index++) {
+    final span = workDates(row, now);
+    final low = math.max(0, span.first.difference(civil(start)).inDays);
+    final high = math.min(days - 1, span.last.difference(civil(start)).inDays);
+    for (var index = low; index <= high; index++) {
       final date = daysAfter(start, index);
       if (!appliesToDay(row, date, now)) continue;
       if (ongoing(row)) active[index]++;
@@ -577,7 +606,15 @@ List<DayTotals> calculate(
   final intervalSeconds = List<int>.filled(days, 0);
   for (final (row, from, to) in creditedIntervals(intervals, now)) {
     final zone = row['zone'] as String;
-    for (var index = 0; index < days; index++) {
+    final begin = math.max(
+      0,
+      civil(localAt(from, zone)).difference(civil(start)).inDays,
+    );
+    final end = math.min(
+      days - 1,
+      civil(localAt(to - 1, zone)).difference(civil(start)).inDays,
+    );
+    for (var index = begin; index <= end; index++) {
       final date = daysAfter(start, index);
       final low = math.max(from, midnight(date, zone));
       final high = math.min(to, midnight(daysAfter(date, 1), zone));

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'calendar.dart';
+import 'payroll.dart';
 import 'schedule.dart';
 import 'store.dart';
 import 'work.dart';
@@ -23,6 +24,9 @@ extension PracticeSetup on Store {
         'employee': 'Practice Employee',
         'employer': 'Sample Employer',
         'anchor': dayKey(daysAfter(today, -5)),
+        'payroll': [
+          PayrollRule(Frequency.biweekly, daysAfter(today, -5)).toJson(),
+        ],
         'ready': true,
       });
       final currentPrefs = await txn.query('preferences');

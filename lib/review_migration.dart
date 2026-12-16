@@ -19,6 +19,7 @@ Future<void> upgradeReviewStatus(
   Database db, {
   required bool existing,
   required bool practice,
+  required bool replay108Fixture,
 }) async {
   final columns = await db.rawQuery('PRAGMA table_info(work)');
   if (columns.any((column) => column['name'] == 'review_status')) return;
@@ -57,7 +58,9 @@ Future<void> upgradeReviewStatus(
   if (!existing) return;
 
   final before = _totalSeconds(original, now);
-  final eligible = practice ? <RowData>[] : original.where(_inScope).toList();
+  // Only the archived 1.0.8 regression suite exercises the old repair.
+  final repair = replay108Fixture && !practice;
+  final eligible = !repair ? <RowData>[] : original.where(_inScope).toList();
   final accepted = timeReadyToAccept(eligible, now);
   final expected = <RowData>[];
   final batch = db.batch();
@@ -112,7 +115,7 @@ Future<void> upgradeReviewStatus(
   await db.insert('review_upgrade', {
     'version': 9,
     'completed_at': now,
-    'through_day': practice ? null : verifiedThrough,
+    'through_day': repair ? verifiedThrough : null,
     'backup_name': backupName,
     'corrected': accepted.length,
     'unresolved': eligible.length - accepted.length,

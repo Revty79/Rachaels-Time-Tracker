@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'calendar.dart';
+import 'payroll.dart';
+import 'payroll_ui.dart';
 import 'files.dart';
 import 'guidance.dart';
 import 'main.dart' show PageList;
@@ -20,29 +22,45 @@ class ReportPage extends StatefulWidget {
     required this.store,
     required this.settings,
     this.initial,
-    this.savePeriod,
   });
   final Store store;
   final Preferences settings;
   final PayPeriod? initial;
-  final Future<void> Function(Preferences)? savePeriod;
   @override
   State<ReportPage> createState() => _ReportPageState();
 }
 
-class _ReportPageState extends State<ReportPage> {
-  late PayPeriod period =
-      widget.initial ?? widget.settings.payPeriodFor(DateTime.now());
-  late Future<(ReportSnapshot, List<RowData>)> data = load();
+class _ReportPageState extends State<ReportPage> with PayrollDayWatcher {
+  @override
+  void dayChanged(DateTime before, DateTime after) {
+    if (selected == widget.settings.payPeriodFor(before)) selected = null;
+    refresh();
+  }
 
-  Future<(ReportSnapshot, List<RowData>)> load() async => (
-    await widget.store.preview(
-      period.first,
-      widget.settings,
-      last: period.last,
-    ),
-    await widget.store.reportIndex(),
-  );
+  late PayPeriod? selected = widget.initial;
+  PayPeriod? get shown =>
+      selected ??
+      widget.settings.payPeriodFor(DateTime.now()) ??
+      (widget.settings.payroll.configured
+          ? widget.settings.payroll.rules.last.periods.lastOrNull ??
+                widget.settings.payroll.rules.first.at(
+                  widget.settings.payroll.rules.first.effective,
+                )
+          : widget.settings.selectedPayPeriod);
+  late Future<(ReportSnapshot, PeriodIndex, List<RowData>)> data = load();
+  Future<(ReportSnapshot, PeriodIndex, List<RowData>)> load() async {
+    final period = shown!;
+    return (
+      await widget.store.preview(
+        period.first,
+        widget.settings,
+        last: period.last,
+      ),
+      await PeriodIndex.load(widget.store, widget.settings),
+      await widget.store.workRecords(),
+    );
+  }
+
   void refresh() {
     setState(() {
       data = load();
@@ -50,23 +68,26 @@ class _ReportPageState extends State<ReportPage> {
   }
 
   void choose(PayPeriod selected) => setState(() {
-    period = selected;
+    this.selected = selected;
     data = load();
   });
 
   Future<void> editDates() async {
-    var draft = period;
+    var draft = shown!;
     final selected = await showDialog<PayPeriod>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, update) {
           final error = payPeriodError(draft);
           return AlertDialog(
-            title: const Text('Pay period dates'),
+            title: const Text('Custom report dates'),
             scrollable: true,
             content: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                const Text(
+                  'Only this report changes. Your payroll schedule stays the same.',
+                ),
                 PayPeriodDateFields(
                   period: draft,
                   onChanged: (value) => update(() => draft = value),
@@ -83,7 +104,7 @@ class _ReportPageState extends State<ReportPage> {
                 onPressed: error == null
                     ? () => Navigator.pop(context, draft)
                     : null,
-                child: const Text('Save Dates'),
+                child: const Text('Use dates'),
               ),
             ],
           );
@@ -91,12 +112,7 @@ class _ReportPageState extends State<ReportPage> {
       ),
     );
     if (selected == null || !mounted) return;
-    try {
-      await widget.savePeriod?.call(widget.settings.withPayPeriod(selected));
-      if (mounted) choose(selected);
-    } catch (error) {
-      if (mounted) feedback(context, errorText(error));
-    }
+    choose(selected);
   }
 
   @override
@@ -110,7 +126,17 @@ class _ReportPageState extends State<ReportPage> {
           !snapshot.hasData) {
         return const Center(child: CircularProgressIndicator());
       }
-      final (report, archives) = snapshot.data!;
+      final (report, dashboard, work) = snapshot.data!;
+      final archives = dashboard.reports;
+      final period = report.period;
+      final now = DateTime.now();
+      final pending = dashboard.pending(
+        civil(now),
+        widget.settings,
+        work,
+        now.millisecondsSinceEpoch,
+      );
+      final changed = dashboard.changed;
       final first = report.first;
       final history = archives
           .where((row) => reportPeriod(row) == period)
@@ -127,14 +153,28 @@ class _ReportPageState extends State<ReportPage> {
       });
       return PageList(
         children: [
+          PeriodNavigation(
+            settings: widget.settings,
+            period: period,
+            choose: choose,
+            extra: {...archives.map(reportPeriod), ...pending},
+          ),
           Text(
-            'Pay period begins ${fullDate(first)}\nPay period ends ${fullDate(report.last)}',
+            '${report.closeout(now, status)}  ·  ${report.reviewCount} need review  ·  ${report.timerCount} active timers',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          Text(
+            '${liveLabel(report.combined)} total  ·  ${miles(report.total("miles"))} business miles',
           ),
           OutlinedButton.icon(
             onPressed: editDates,
             icon: const Icon(Icons.date_range_outlined),
-            label: const Text('Change Pay Period Dates'),
+            label: const Text('Custom report dates'),
           ),
+          if (changed.contains(period))
+            const Text(
+              'Records changed after submission. Check the original and reopen for a revision if needed.',
+            ),
           if (overlapsSubmitted)
             const Text(
               'These dates overlap a submitted timesheet. Check Saved reports before sharing.',
@@ -182,6 +222,30 @@ class _ReportPageState extends State<ReportPage> {
                 },
               ),
             ),
+          if (pending.isNotEmpty)
+            ExpansionTile(
+              title: Text('Awaiting submission (${pending.length})'),
+              children: [
+                for (final p in pending)
+                  ListTile(
+                    title: Text(p.label),
+                    subtitle: Text(dashboard.periodStatus(p)),
+                    onTap: () => choose(p),
+                  ),
+              ],
+            ),
+          if (report.needsReview)
+            for (final row in report.work.where(
+              (r) => needsTimeReview(r) || ongoing(r),
+            ))
+              ListTile(
+                title: Text(workLabel(row)),
+                subtitle: Text(recordSummary(context, row)),
+                onTap: () async {
+                  await showRecord(context, widget.store, row);
+                  if (mounted) refresh();
+                },
+              ),
           Text('Saved reports', style: Theme.of(context).textTheme.titleLarge),
           if (history.isEmpty)
             const Text('No reports saved for this pay period.'),
@@ -190,45 +254,61 @@ class _ReportPageState extends State<ReportPage> {
             ExpansionTile(
               title: const Text('Reports from other periods'),
               children: [
-                for (final row in otherReports) ...[
-                  _archiveTile(row),
-                  TextButton(
-                    onPressed: () => choose(reportPeriod(row)),
-                    child: const Text('View this pay period'),
+                for (final dates in otherReports.map(reportPeriod).toSet())
+                  ExpansionTile(
+                    title: Text(dates.label),
+                    subtitle: changed.contains(dates)
+                        ? const Text('Records changed after submission')
+                        : null,
+                    children: [
+                      TextButton(
+                        onPressed: () => choose(dates),
+                        child: const Text('View this pay period'),
+                      ),
+                      for (final row in otherReports.where(
+                        (r) => reportPeriod(r) == dates,
+                      ))
+                        _archiveTile(row),
+                    ],
                   ),
-                ],
               ],
             ),
           reportTotals(report),
-          for (final (from, end) in report.weeks)
-            ExpansionTile(
-              title: Text(
-                '${dayLabel(daysAfter(first, from))} – ${dayLabel(daysAfter(first, end - 1))}',
-              ),
-              subtitle: Text(end - from == 7 ? 'Workweek' : 'Partial workweek'),
-              children: [
-                for (final row in report.days.sublist(from, end)) _dayTile(row),
-                ListTile(
-                  title: const Text('Workweek total'),
-                  trailing: Text(
-                    hours(
-                      report.days
-                          .sublist(from, end)
-                          .fold(
-                            0,
-                            (sum, row) =>
-                                sum +
-                                (row['actual'] as int) +
-                                (row['estimated'] as int),
-                          ),
+          if (!report.weeklySubtotals)
+            for (final day in report.days) _dayTile(day),
+          if (report.weeklySubtotals)
+            for (final (from, end) in report.weeks)
+              ExpansionTile(
+                title: Text(
+                  '${dayLabel(daysAfter(first, from))} – ${dayLabel(daysAfter(first, end - 1))}',
+                ),
+                subtitle: Text(
+                  end - from == 7 ? 'Workweek' : 'Partial workweek',
+                ),
+                children: [
+                  for (final row in report.days.sublist(from, end))
+                    _dayTile(row),
+                  ListTile(
+                    title: const Text('Workweek total'),
+                    trailing: Text(
+                      liveLabel(
+                        report.days
+                            .sublist(from, end)
+                            .fold(
+                              0,
+                              (sum, row) =>
+                                  sum +
+                                  (row['actual'] as int) +
+                                  (row['estimated'] as int),
+                            ),
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${miles(report.days.sublist(from, end).fold(0, (sum, row) => sum + (row['miles'] as int)))} miles',
                     ),
                   ),
-                  subtitle: Text(
-                    '${miles(report.days.sublist(from, end).fold(0, (sum, row) => sum + (row['miles'] as int)))} miles',
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
           OutlinedButton.icon(
             onPressed: () => _personal(report),
             icon: const Icon(Icons.lock_outline),
@@ -338,32 +418,28 @@ class _ReportPageState extends State<ReportPage> {
 }
 
 Widget reportTotals(ReportSnapshot report) => Card(
-  child: Column(
-    children: [
-      ListTile(
-        title: const Text('Actual working time'),
-        trailing: Text(hours(report.total('actual'))),
-      ),
-      ListTile(
-        title: const Text('Additional activity time'),
-        trailing: Text(hours(report.total('estimated'))),
-      ),
-      ListTile(
-        title: const Text('Combined working time'),
-        trailing: Text(hours(report.combined)),
-      ),
-      ListTile(
-        title: const Text('Business mileage'),
-        trailing: Text('${miles(report.total('miles'))} miles'),
-      ),
-    ],
+  child: Padding(
+    padding: const EdgeInsets.all(12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Total time worked  ${liveLabel(report.combined)}',
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        Text('Business miles  ${miles(report.total("miles"))}'),
+        Text(
+          '${liveLabel(report.total("actual"))} recorded  +  ${liveLabel(report.total("estimated"))} additional',
+        ),
+      ],
+    ),
   ),
 );
 
 Widget _dayTile(RowData row, {String? details}) => ListTile(
   title: Text(dayLabel(excelDay(row))),
   subtitle: Text(
-    'Recorded ${hours(row['actual'] as int)} • Additional ${hours(row['estimated'] as int)}'
+    'Recorded ${liveLabel(row['actual'] as int)} • Additional ${liveLabel(row['estimated'] as int)}'
     '${details == null ? '' : '\n$details'}',
   ),
   trailing: Text('${miles(row['miles'] as int)} mi'),
@@ -385,7 +461,10 @@ class ReportFlow extends StatefulWidget {
 
 class _ReportFlowState extends State<ReportFlow> {
   bool busy = false;
-  ReportLayout layout = ReportLayout.standard;
+  late ReportLayout layout = ReportLayout.values.byName(
+    widget.settings.reportLayout,
+  );
+  bool includeTrips = false;
   String comments = '';
   String? failure;
   late Future<ReportSnapshot> preview = load();
@@ -408,6 +487,7 @@ class _ReportFlowState extends State<ReportFlow> {
         layout,
         comments.trim(),
         makeReport,
+        tripNotes: includeTrips,
         last: widget.period.last,
       );
       if (!mounted) return;
@@ -453,25 +533,37 @@ class _ReportFlowState extends State<ReportFlow> {
             Text(
               'Pay period begins ${fullDate(data.first)}\nPay period ends ${fullDate(data.last)}',
             ),
-            DropdownButtonFormField<ReportLayout>(
-              initialValue: layout,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Report type'),
-              items: [
-                for (final value in [
-                  ReportLayout.standard,
-                  ReportLayout.supporting,
-                  ReportLayout.both,
-                ])
-                  DropdownMenuItem(value: value, child: Text(value.label)),
-              ],
-              onChanged: busy
-                  ? null
-                  : (value) {
-                      if (value != null) setState(() => layout = value);
-                    },
+            reportTotals(data),
+            Text(
+              layout == ReportLayout.combined
+                  ? 'One sheet for your employer'
+                  : layout.label,
+              style: Theme.of(context).textTheme.titleMedium,
             ),
-            if (layout != ReportLayout.standard)
+            if (layout != ReportLayout.combined) Text(layout.description),
+            if (layout == ReportLayout.clean)
+              CheckboxListTile(
+                title: const Text('Include trip notes as purposes'),
+                subtitle: const Text('Check every note below before sharing.'),
+                value: includeTrips,
+                onChanged: busy
+                    ? null
+                    : (v) => setState(() => includeTrips = v!),
+              ),
+            if (layout == ReportLayout.clean && includeTrips)
+              for (final trip in data.mileage)
+                Text('${trip["local_day"]}  ${trip["note"]}'),
+            if (layout != ReportLayout.supporting)
+              Text(
+                'Weekly subtotals ${data.weeklySubtotals ? "included" : "off"}',
+              ),
+            Text(
+              '${data.reviewCount} need review  ·  ${data.timerCount} active timers',
+            ),
+            const Text(
+              'Preview saves a copy in Reports. You choose when to send it.',
+            ),
+            if (layout.supportingNotes)
               const Text(
                 'Supporting detail includes your work notes. Check them in the preview before sharing.',
               ),
@@ -499,6 +591,32 @@ class _ReportFlowState extends State<ReportFlow> {
                 initial: comments,
                 onChanged: (value) => comments = value,
               ),
+            ExpansionTile(
+              key: const PageStorageKey('timesheet-formats'),
+              title: const Text('Other formats'),
+              children: [
+                DropdownButtonFormField<ReportLayout>(
+                  initialValue: layout,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Report type'),
+                  items: [
+                    for (final value in [
+                      ReportLayout.combined,
+                      ReportLayout.clean,
+                      ReportLayout.standard,
+                      ReportLayout.supporting,
+                      ReportLayout.both,
+                    ])
+                      DropdownMenuItem(value: value, child: Text(value.label)),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (value) {
+                          if (value != null) setState(() => layout = value);
+                        },
+                ),
+              ],
+            ),
             if (data.needsReview)
               for (final row in data.work.where(
                 (row) => needsTimeReview(row) || ongoing(row),
@@ -517,7 +635,6 @@ class _ReportFlowState extends State<ReportFlow> {
                           }
                         },
                 ),
-            reportTotals(data),
           ],
         );
       },
@@ -575,7 +692,14 @@ class _ReportPreviewState extends State<ReportPreview> {
   Widget build(BuildContext context) {
     final report = widget.snapshot;
     final archive = widget.archived;
-    final timeDetails = report.timeDetails();
+    final simplified =
+        archive.layout == ReportLayout.clean ||
+        archive.layout == ReportLayout.combined;
+    final timeDetails = simplified
+        ? report.creditLines().map(
+            (key, lines) => MapEntry(key, lines.join('\n')),
+          )
+        : report.timeDetails();
     final canSendTimesheet =
         archive.layout != ReportLayout.supporting && !report.needsReview;
     final dates = '${dayKey(report.first)} to ${dayKey(report.last)}';
@@ -617,19 +741,69 @@ class _ReportPreviewState extends State<ReportPreview> {
               'Draft • Resolve the open entries and generate a fresh report before submitting.',
             ),
           if (archive.comments.isNotEmpty) Text(archive.comments),
+          if (archive.layout != ReportLayout.supporting)
+            Text(
+              'Weekly subtotals ${report.weeklySubtotals ? "included" : "off"}',
+            ),
+          if (report.tripNotes)
+            const Text('Includes mileage notes as trip purposes.'),
           if (archive.layout == ReportLayout.both)
             const Text('This workbook includes your supporting work notes.'),
-          exportButtons,
           reportTotals(report),
+          exportButtons,
           if (archive.layout != ReportLayout.supporting)
             ExpansionTile(
               title: const Text('Daily timesheet'),
               children: [
                 for (final row in report.days)
-                  _dayTile(row, details: timeDetails[row['day']]),
+                  if (simplified)
+                    ListTile(
+                      title: Text(
+                        '${dayLabel(excelDay(row))} · ${liveLabel((row["actual"] as int) + (row["estimated"] as int))} worked',
+                      ),
+                      subtitle: Text(
+                        [
+                          if (timeDetails[row['day']] case final detail?)
+                            detail,
+                          '${miles(row["miles"] as int)} miles',
+                        ].join('\n'),
+                      ),
+                    )
+                  else
+                    _dayTile(row, details: timeDetails[row['day']]),
               ],
             ),
-          if (archive.layout != ReportLayout.standard)
+          if (archive.layout == ReportLayout.clean) ...[
+            ExpansionTile(
+              title: const Text('Activity Details'),
+              children: [
+                for (final row in report.detailRows().where(
+                  (r) => r['kind'] != 'mileage',
+                ))
+                  ListTile(
+                    title: Text('${row["day"]} · ${row["activity"]}'),
+                    subtitle: Text(
+                      '${row["status"]} · ${liveLabel((row["actual"] as int) + (row["estimated"] as int))} credited',
+                    ),
+                  ),
+              ],
+            ),
+            ExpansionTile(
+              title: const Text('Mileage'),
+              children: [
+                for (final trip in report.mileage)
+                  ListTile(
+                    title: Text(
+                      '${trip["local_day"]} · ${miles(trip["units"] as int)} miles',
+                    ),
+                    subtitle: report.tripNotes
+                        ? Text(trip['note'] as String)
+                        : null,
+                  ),
+              ],
+            ),
+          ],
+          if (archive.layout.supportingNotes)
             ExpansionTile(
               title: const Text('Supporting detail and work notes'),
               initiallyExpanded: true,
@@ -646,7 +820,7 @@ class _ReportPreviewState extends State<ReportPreview> {
                     subtitle: Text(
                       [
                         if (row['status'] != null)
-                          '${row['status']} • Recorded ${hours(row['actual'] as int)} • Additional ${hours(row['estimated'] as int)}',
+                          '${row['status']} • Recorded ${liveLabel(row['actual'] as int)} • Additional ${liveLabel(row['estimated'] as int)}',
                         if (communicationLabels.containsKey(row['kind']))
                           'Message count ${row['quantity']}',
                         if (row['miles'] != 0)
