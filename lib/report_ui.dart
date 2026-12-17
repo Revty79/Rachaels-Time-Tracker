@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'breakdown.dart';
 import 'calendar.dart';
 import 'payroll.dart';
 import 'payroll_ui.dart';
@@ -47,8 +48,10 @@ class _ReportPageState extends State<ReportPage> with PayrollDayWatcher {
                   widget.settings.payroll.rules.first.effective,
                 )
           : widget.settings.selectedPayPeriod);
-  late Future<(ReportSnapshot, PeriodIndex, List<RowData>)> data = load();
-  Future<(ReportSnapshot, PeriodIndex, List<RowData>)> load() async {
+  late Future<(ReportSnapshot, PeriodIndex, List<RowData>, List<RowData>)>
+  data = load();
+  Future<(ReportSnapshot, PeriodIndex, List<RowData>, List<RowData>)>
+  load() async {
     final period = shown!;
     return (
       await widget.store.preview(
@@ -58,6 +61,7 @@ class _ReportPageState extends State<ReportPage> with PayrollDayWatcher {
       ),
       await PeriodIndex.load(widget.store, widget.settings),
       await widget.store.workRecords(),
+      await widget.store.breakdownIndex(),
     );
   }
 
@@ -126,8 +130,9 @@ class _ReportPageState extends State<ReportPage> with PayrollDayWatcher {
           !snapshot.hasData) {
         return const Center(child: CircularProgressIndicator());
       }
-      final (report, dashboard, work) = snapshot.data!;
-      final archives = dashboard.reports;
+      final (report, dashboard, work, breakdowns) = snapshot.data!;
+      // Only regular reports participate in payroll status and reminders.
+      final archives = [...dashboard.reports, ...breakdowns];
       final period = report.period;
       final now = DateTime.now();
       final pending = dashboard.pending(
@@ -141,7 +146,9 @@ class _ReportPageState extends State<ReportPage> with PayrollDayWatcher {
       final history = archives
           .where((row) => reportPeriod(row) == period)
           .toList();
-      final status = history.firstOrNull?['status'] as String?;
+      final status =
+          history.where((r) => r['status'] != null).firstOrNull?['status']
+              as String?;
       final otherReports = archives
           .where((row) => reportPeriod(row) != period)
           .toList();
@@ -222,6 +229,11 @@ class _ReportPageState extends State<ReportPage> with PayrollDayWatcher {
                 },
               ),
             ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.view_list_outlined),
+            label: const Text('Export Detailed Breakdown'),
+            onPressed: openingBreakdown ? null : () => openBreakdown(period),
+          ),
           if (pending.isNotEmpty)
             ExpansionTile(
               title: Text('Awaiting submission (${pending.length})'),
@@ -319,31 +331,69 @@ class _ReportPageState extends State<ReportPage> with PayrollDayWatcher {
     },
   );
 
-  Widget _archiveTile(RowData row) => ListTile(
-    title: Text(
-      '${ReportLayout.values.byName(row['layout'] as String).label} • Revision ${row['revision']}',
-    ),
-    subtitle: Text(
-      '${row['start_day']} to ${row['end_day']} • ${row['submitted_at'] == null ? 'Saved' : 'Submitted'}',
-    ),
-    trailing: const Icon(Icons.chevron_right),
-    onTap: () async {
-      final report = await widget.store.archivedReport(row['id'] as String);
+  bool openingBreakdown = false;
+
+  Future<void> openBreakdown(PayPeriod period, {String? id}) async {
+    if (openingBreakdown) return;
+    setState(() => openingBreakdown = true);
+    try {
+      final saved = id == null
+          ? await widget.store.saveBreakdown(
+              period,
+              widget.settings,
+              makeBreakdown,
+            )
+          : await widget.store.archivedBreakdown(id);
       if (!mounted) return;
       await Navigator.push<void>(
         context,
         MaterialPageRoute(
-          builder: (_) => ReportPreview(
-            store: widget.store,
-            settings: widget.settings,
-            snapshot: report.snapshot,
-            archived: report,
-          ),
+          builder: (_) => _BreakdownPreview(store: widget.store, saved: saved),
         ),
       );
-      if (mounted) refresh();
-    },
-  );
+      if (mounted && id == null) refresh();
+    } catch (error) {
+      if (mounted) feedback(context, errorText(error));
+    } finally {
+      if (mounted) setState(() => openingBreakdown = false);
+    }
+  }
+
+  Widget _archiveTile(RowData row) {
+    if (row['copy'] != null) {
+      return ListTile(
+        title: Text('$breakdownTitle • Copy ${row['copy']}'),
+        subtitle: Text('${row['start_day']} to ${row['end_day']} • Saved'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openBreakdown(reportPeriod(row), id: row['id'] as String),
+      );
+    }
+    return ListTile(
+      title: Text(
+        '${ReportLayout.values.byName(row['layout'] as String).label} • Revision ${row['revision']}',
+      ),
+      subtitle: Text(
+        '${row['start_day']} to ${row['end_day']} • ${row['submitted_at'] == null ? 'Saved' : 'Submitted'}',
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () async {
+        final report = await widget.store.archivedReport(row['id'] as String);
+        if (!mounted) return;
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ReportPreview(
+              store: widget.store,
+              settings: widget.settings,
+              snapshot: report.snapshot,
+              archived: report,
+            ),
+          ),
+        );
+        if (mounted) refresh();
+      },
+    );
+  }
 
   Future<void> _personal(ReportSnapshot report) async {
     final all = await widget.store.db.query(
@@ -856,6 +906,75 @@ class _ReportPreviewState extends State<ReportPreview> {
   }
 }
 
+class _BreakdownPreview extends StatelessWidget {
+  const _BreakdownPreview({required this.store, required this.saved});
+  final Store store;
+  final SavedBreakdown saved;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = saved.data;
+    final dates = saved.period.label;
+    return Scaffold(
+      appBar: AppBar(title: Text(practiceTitle(store, 'Breakdown preview'))),
+      body: PageList(
+        children: [
+          Text(
+            breakdownTitle,
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          Text(
+            [
+              data.employee,
+              if (data.employer.isNotEmpty) data.employer,
+            ].join(' • '),
+          ),
+          Text(
+            '$dates\nSaved ${fullDate(saved.generated)} • Copy ${saved.copy}',
+          ),
+          Text(
+            'Total working time  ${liveLabel(data.total)}',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          if (data.draft)
+            Text(
+              'Draft • Resolve open timers and entries needing review, then export again.',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          const Text(
+            'This file includes your work notes. Check them before sharing.',
+          ),
+          ExportButtons(
+            store: store,
+            filename: saved.filename,
+            bytes: saved.bytes,
+            emailLabel: 'Email or Share Breakdown',
+            emailSubject: data.draft
+                ? null
+                : 'Detailed work breakdown for ${data.employee}, $dates',
+            emailMessage: data.draft
+                ? null
+                : 'Hello,\n\nAttached is my detailed work breakdown for $dates.\n\nThank you,\n${data.employee}',
+          ),
+          if (data.entries.isEmpty)
+            const Text('No work entries for these dates.'),
+          for (final entry in data.entries)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('${fullDate(entry.day)} • ${entry.item}'),
+              subtitle: Text(
+                [
+                  liveLabel(entry.seconds),
+                  if (entry.description.isNotEmpty) entry.description,
+                ].join('\n'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class ExportButtons extends StatefulWidget {
   const ExportButtons({
     super.key,
@@ -863,6 +982,7 @@ class ExportButtons extends StatefulWidget {
     required this.filename,
     required this.bytes,
     this.allowShare = true,
+    this.emailLabel = 'Email or Share Timesheet',
     this.emailSubject,
     this.emailMessage,
   });
@@ -870,6 +990,7 @@ class ExportButtons extends StatefulWidget {
   final String filename;
   final Uint8List bytes;
   final bool allowShare;
+  final String emailLabel;
   final String? emailSubject;
   final String? emailMessage;
   @override
@@ -922,7 +1043,7 @@ class _ExportButtonsState extends State<ExportButtons> {
           FilledButton.icon(
             icon: const Icon(Icons.mail_outline),
             onPressed: busy ? null : () => export(true),
-            label: const Text('Email or Share Timesheet'),
+            label: Text(widget.emailLabel),
           ),
           const Text(
             'Choose your email app from the sharing menu. Add your employer’s address and send it there.',
@@ -971,7 +1092,7 @@ class _ExportButtonsState extends State<ExportButtons> {
         if (widget.allowShare && widget.store.practice)
           Text(
             timesheet
-                ? 'In your regular records, Email or Share Timesheet opens your device’s sharing options.'
+                ? 'In your regular records, ${widget.emailLabel} opens your device’s sharing options.'
                 : 'In your regular records, Share Excel file opens your device’s sharing options.',
           ),
       ],

@@ -12,6 +12,7 @@ The application opens `timeclock.sqlite` in app-private storage. Practice uses `
 | 6 | Adds the installation-local PIN verifier and biometric preference. The portable backup omits this device setting. |
 | 7 | Identifies archived pay periods by their exact begin and end dates. The migration retains period IDs, report revisions, submitted flags, snapshots and workbook bytes. |
 | 9 | Adds the authoritative work.review_status and device-local review_upgrade receipt. Version 8 belongs to the separate multi-job app and is refused. |
+| 10 | Adds the independent detailed work breakdown archive. |
 
 Migrations run in sequence on both fresh and upgraded SQLite databases. Work, mileage, and schedule changes preserve original rows in the correction log. Removed records remain stored with a deletion marker and are excluded from active totals. Reports keep their generated workbook bytes and captured data on each revision. The submitted date is stored separately.
 
@@ -27,7 +28,13 @@ For current rows, `review_status` is `accepted`, `pending` or `denied`. A soft d
 
 The historical 1.0.8 repair applied only to its original authorized upgrade and is retained solely for isolated regression fixtures. Normal 1.1.0 upgrades from pre-v9 personal databases capture and verify a pre-change portable backup, derive legacy statuses without running historical acceptance and commit the schema and receipt together. If an upgrade fails, the SQLite transaction rolls back. Keep the database and backup, resolve the failure and retry. The commercial version 8 database remains incompatible.
 
-Restore accepts formats 6, 7 and 9. Restoring an older file converts the status representation only. It never reruns historical acceptance. The pre-update copy, installation-local receipt and PIN stay on the device across portable restores. The receipt always describes the original upgrade, even after later edits or a restore.
+Schema 9 accepts backup formats 6, 7 and 9. Restoring an older file converts the status representation only. It never reruns historical acceptance. The pre-update copy, installation-local receipt and PIN stay on the device across portable restores. The receipt always describes the original upgrade, even after later edits or a restore.
+
+## 1.1.1 detailed breakdown archive
+
+Schema 10 adds only the breakdowns table. A 1.1.0 upgrade creates the table in the existing SQLite upgrade transaction. It leaves review decisions, the original migration receipt, periods, reports and revisions untouched. Copies have their own sequence per date range. Each stores the preview fields and original XLSX bytes. There is no submission status or link to a timesheet revision.
+
+Backup format 10 includes the breakdown archive. Restore still accepts personal formats 6, 7 and 9. Restoring an older backup replaces the workspace with its older state, including an empty breakdown archive. Keep the safety copy. Do not open a schema 10 database with an older installation.
 
 ## 1.1.0 storage and recovery
 

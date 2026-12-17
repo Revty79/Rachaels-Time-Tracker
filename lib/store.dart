@@ -99,7 +99,7 @@ class Store {
   final Database db;
   final bool practice;
   static const id = Uuid();
-  static const schemaVersion = 9;
+  static const schemaVersion = 10;
 
   static Future<Store> open({
     required bool practice,
@@ -207,6 +207,15 @@ class Store {
         practice: practice,
         replay108Fixture: replay108Fixture,
       );
+    }
+    // Independent copies have no payroll status, period or revision links.
+    if (from < 10 && to >= 10) {
+      await db.execute('''CREATE TABLE breakdowns (
+        id TEXT PRIMARY KEY, start_day TEXT NOT NULL, end_day TEXT NOT NULL,
+        copy INTEGER NOT NULL CHECK(copy > 0), generated_at INTEGER NOT NULL,
+        snapshot TEXT NOT NULL, filename TEXT NOT NULL, workbook BLOB NOT NULL,
+        CHECK(end_day >= start_day), UNIQUE(start_day, end_day, copy)
+      )''');
     }
   }
 

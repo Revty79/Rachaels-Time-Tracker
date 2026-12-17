@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
+import 'breakdown.dart';
 import 'calendar.dart';
 import 'report_data.dart';
 import 'store.dart';
@@ -27,7 +28,11 @@ const backupTables = [
   'learning',
   'caregivers',
   'shifts',
+  'breakdowns',
 ];
+
+Iterable<String> _tablesFor(int schema) =>
+    backupTables.where((name) => schema >= 10 || name != 'breakdowns');
 
 class BackupData {
   const BackupData(
@@ -44,20 +49,25 @@ class BackupData {
   static Future<BackupData> capture(
     DatabaseExecutor db,
     bool practice, {
-    int schema = Store.schemaVersion,
-  }) async => BackupData(
-    {
-      for (final name in backupTables)
-        // Android can cache SELECT * column names across ALTER TABLE.
-        // Never reuse a pre-upgrade statement for the new work schema.
-        name: schema < 9 && name == 'work'
-            ? await db.rawQuery('SELECT work.* FROM work ORDER BY rowid')
-            : await db.query(name, orderBy: 'rowid'),
-    },
-    practice,
-    DateTime.now().millisecondsSinceEpoch,
-    schema: schema,
-  );
+    int? schema,
+  }) async {
+    final version =
+        schema ??
+        (await db.rawQuery('PRAGMA user_version')).single.values.single as int;
+    return BackupData(
+      {
+        for (final name in _tablesFor(version))
+          // Android can cache SELECT * column names across ALTER TABLE.
+          // Never reuse a pre-upgrade statement for the new work schema.
+          name: version < 9 && name == 'work'
+              ? await db.rawQuery('SELECT work.* FROM work ORDER BY rowid')
+              : await db.query(name, orderBy: 'rowid'),
+      },
+      practice,
+      DateTime.now().millisecondsSinceEpoch,
+      schema: version,
+    );
+  }
 
   Uint8List encode() {
     final payload = jsonEncode({
@@ -111,7 +121,7 @@ class BackupData {
     final decoded = jsonDecode(payload);
     if (decoded is! Map ||
         decoded['format'] != 'rachaels-timeclock-backup' ||
-        ![6, 7, Store.schemaVersion].contains(decoded['schema'])) {
+        ![6, 7, 9, Store.schemaVersion].contains(decoded['schema'])) {
       throw const FormatException(
         'This backup needs a compatible app version.',
       );
@@ -121,15 +131,14 @@ class BackupData {
         'Practice and actual backup files cannot be exchanged.',
       );
     }
+    final expected = _tablesFor(decoded['schema'] as int);
     final tables = decoded['tables'];
     final created = decoded['created_at'];
-    if (tables is! Map ||
-        created is! int ||
-        tables.length != backupTables.length) {
+    if (tables is! Map || created is! int || tables.length != expected.length) {
       throw const FormatException('This backup is missing records.');
     }
     final records = <String, List<RowData>>{};
-    for (final name in backupTables) {
+    for (final name in expected) {
       final raw = tables[name];
       if (raw is! List || raw.any((row) => row is! Map<String, dynamic>)) {
         throw const FormatException(
@@ -140,7 +149,7 @@ class BackupData {
         for (final item in raw)
           Map<String, Object?>.from(item as Map<String, dynamic>),
       ];
-      if (name == 'report_revisions') {
+      if (name == 'report_revisions' || name == 'breakdowns') {
         for (final row in records[name]!) {
           final workbook = row['workbook'];
           if (workbook is! String) {
@@ -246,6 +255,16 @@ class BackupData {
       prefs.anchor;
       prefs.validatePayroll();
     }
+    for (final row in tables['breakdowns'] ?? const <RowData>[]) {
+      final saved = SavedBreakdown(row);
+      if (!saved.period.isValid ||
+          saved.copy < 1 ||
+          saved.filename != saved.filename.split(RegExp(r'[/\\]')).last ||
+          !saved.filename.endsWith('.xlsx')) {
+        throw const FormatException('A saved work breakdown is invalid.');
+      }
+      saved.data.validate(saved.period);
+    }
     for (final row in tables['report_revisions']!) {
       final snapshot = ReportSnapshot(
         jsonDecode(row['snapshot'] as String) as Map<String, dynamic>,
@@ -280,7 +299,12 @@ class Backups {
         for (final row in data.tables['work']!) {
           row['review_status'] = legacyReviewStatus(row);
         }
-        data = BackupData(data.tables, data.practice, data.createdAt);
+        data = BackupData(
+          data.tables,
+          data.practice,
+          data.createdAt,
+          schema: 9,
+        );
       }
       await data.check(store.db);
       return data;
@@ -327,7 +351,8 @@ class Backups {
     }
     await store.db.transaction((txn) async {
       await data.check(txn);
-      final safety = (await BackupData.capture(txn, store.practice)).encode();
+      final current = await BackupData.capture(txn, store.practice);
+      final safety = current.encode();
       if (safety.length > backupLimit) {
         throw const FormatException(
           'A safety backup could not be created within the backup limit.',
@@ -340,10 +365,12 @@ class Backups {
       } finally {
         if (await staged.exists()) await staged.delete();
       }
-      for (final name in backupTables.reversed) {
+      for (final name in current.tables.keys.toList().reversed) {
         await txn.delete(name);
       }
-      for (final name in backupTables) {
+      for (final name in current.tables.keys) {
+        // Older backups predate the independent breakdown archive.
+        if (name == 'breakdowns' && data.schema < 10) continue;
         final batch = txn.batch();
         for (final row in data.tables[name]!) {
           batch.insert(name, row);

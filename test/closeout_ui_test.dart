@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rachaels_timeclock/breakdown.dart';
 import 'package:rachaels_timeclock/calendar.dart';
 import 'package:rachaels_timeclock/main.dart';
 import 'package:rachaels_timeclock/mileage.dart';
@@ -110,6 +111,70 @@ class Session {
 
 void main() {
   sqfliteFfiInit();
+  testWidgets(
+    'Timesheet and independent breakdown share selected and custom dates',
+    (t) async {
+      final s = Session(t);
+      await s.start();
+      await s.nav('Reports');
+      final today = payPeriodStarting(s.today, 1);
+      final previous = daysAfter(s.today, -1);
+      final custom = (first: previous, last: s.today);
+      for (final period in [today, custom]) {
+        if (period == custom) {
+          t
+              .state<ScrollableState>(find.byType(Scrollable).first)
+              .position
+              .jumpTo(0);
+          await s.settle();
+          await s.label('Custom report dates');
+          await s.tap(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.textContaining('Pay period begins'),
+            ),
+          );
+          await s.tap(find.byTooltip('Switch to input'));
+          await t.enterText(
+            find.byType(TextFormField),
+            '${previous.month}/${previous.day}/${previous.year}',
+          );
+          await s.label('OK');
+          await s.label('Use dates');
+        }
+        expect(
+          t.getTopLeft(find.text('Export Detailed Breakdown')).dy,
+          greaterThan(t.getTopLeft(find.text('Export Timesheet')).dy),
+        );
+        await s.label('Export Timesheet');
+        await s.label('Preview Timesheet');
+        expect(
+          find.textContaining('Pay period begins ${fullDate(period.first)}'),
+          findsOneWidget,
+        );
+        await s.back();
+        final prior = (await t.runAsync(s.store.reportIndex))!;
+        await s.label('Export Detailed Breakdown');
+        expect(find.text('Breakdown preview'), findsOneWidget);
+        expect(find.textContaining(period.label), findsOneWidget);
+        expect(find.textContaining('Draft •'), findsOneWidget);
+        expect(find.text('Save a Copy'), findsOneWidget);
+        expect(find.text('Mark as Submitted'), findsNothing);
+        expect(find.text('Other formats'), findsNothing);
+        await s.back();
+        final copies = (await t.runAsync(s.store.breakdownIndex))!;
+        expect(copies.where((r) => reportPeriod(r) == period), hasLength(1));
+        expect(prior.where((r) => reportPeriod(r) == period), hasLength(1));
+        expect(await t.runAsync(s.store.reportIndex), prior);
+        await s.label('Detailed Work Breakdown • Copy 1');
+        expect(find.textContaining(period.label), findsOneWidget);
+        await s.back();
+        expect(await t.runAsync(s.store.breakdownIndex), copies);
+      }
+      expect((await s.prefs()).payPeriodFor(s.today), today);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'An expired finite schedule can be extended without rewriting past dates',
     (t) async {

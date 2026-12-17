@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 
+import 'breakdown.dart';
 import 'calendar.dart';
 import 'mileage.dart';
 import 'report_data.dart';
@@ -10,6 +11,7 @@ import 'store.dart';
 import 'work.dart';
 
 part 'payroll_workbook.dart';
+part 'breakdown_workbook.dart';
 
 const _sheetNs = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const _relNs =
@@ -92,11 +94,15 @@ class ExcelSheet {
     this.frozen = 0,
     this.singlePage = false,
     this.portrait = false,
+    this.inset = true,
   });
   final String name;
   final List<double> widths;
   int frozen;
   final bool portrait;
+  final bool inset;
+  int get _first => inset ? 66 : 65;
+  String get firstColumn => String.fromCharCode(_first);
   final merges = <String>[];
   void span(String from, String to) => merges.add('$from$next:$to$next');
   bool singlePage;
@@ -117,7 +123,7 @@ class ExcelSheet {
     singlePage = points <= (portrait ? 790 : 680);
   }
 
-  String get endColumn => String.fromCharCode(65 + widths.length);
+  String get endColumn => String.fromCharCode(_first + widths.length - 1);
   void title(String title) {
     rows.add(
       ExcelRow(
@@ -150,15 +156,17 @@ class ExcelSheet {
         '<pane ySplit="$frozen" topLeftCell="A${frozen + 1}" activePane="bottomLeft" state="frozen"/>',
       );
       out.write(
-        '<selection pane="bottomLeft" activeCell="B${frozen + 1}" sqref="B${frozen + 1}"/>',
+        '<selection pane="bottomLeft" activeCell="$firstColumn${frozen + 1}" sqref="$firstColumn${frozen + 1}"/>',
       );
     }
     out.write(
-      '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="14"/><cols><col min="1" max="1" width="2" customWidth="1"/>',
+      '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="14"/><cols>',
     );
+    if (inset) out.write('<col min="1" max="1" width="2" customWidth="1"/>');
     for (final (index, width) in widths.indexed) {
+      final column = index + (inset ? 2 : 1);
       out.write(
-        '<col min="${index + 2}" max="${index + 2}" width="$width" customWidth="1"/>',
+        '<col min="$column" max="$column" width="$width" customWidth="1"/>',
       );
     }
     out.write('</cols><sheetData>');
@@ -167,7 +175,7 @@ class ExcelSheet {
       out.write('<row r="${index + 1}" ht="${row.height}" customHeight="1">');
       for (final (col, cell) in row.cells.indexed) {
         if (cell == null && row.style == RowStyle.plain) continue;
-        final ref = '${String.fromCharCode(66 + col)}${index + 1}';
+        final ref = '${String.fromCharCode(_first + col)}${index + 1}';
         final value = cell is ExcelValue ? cell : ExcelValue(cell ?? '');
         final style =
             row.style.index * ExcelFormat.values.length + value.format.index;
@@ -311,7 +319,7 @@ Uint8List writeWorkbook(List<ExcelSheet> sheets) {
     );
     final name = "'${sheet.name.replaceAll("'", "''")}'";
     names.write(
-      '<definedName name="_xlnm.Print_Area" localSheetId="$i">${_escape(name)}!\$B\$2:\$${sheet.endColumn}\$${sheet.rows.length}</definedName>',
+      '<definedName name="_xlnm.Print_Area" localSheetId="$i">${_escape(name)}!\$${sheet.firstColumn}\$2:\$${sheet.endColumn}\$${sheet.rows.length}</definedName>',
     );
     if (sheet.frozen > 0) {
       names.write(

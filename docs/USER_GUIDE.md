@@ -1,10 +1,10 @@
 # Using Rachael’s Timeclock
 
-## Updating from 1.0.8
+## Updating from 1.0.8 or 1.1.0
 
 1. On each device, open **Settings → Backup and restore → Create backup**. Save the file privately somewhere separate and accessible. Record your current dates, time, mileage and review count. A Windows backup covers only the Windows records.
-2. On Android, open the signed **Rachael’s Timeclock 1.1.0** APK and choose **Update**. Stop if asked to uninstall or if Android rejects the update. Never clear app storage to make it work.
-3. On Windows, close Timeclock, extract the whole 1.1.0 ZIP into a new folder and launch **RachaelsTimeclock.exe** under the same Windows account. Keep the DLLs and data folder next to the executable.
+2. On Android, open the signed **Rachael’s Timeclock 1.1.1** APK and choose **Update**. Stop if asked to uninstall or if Android rejects the update. Never clear app storage to make it work.
+3. On Windows, close Timeclock, extract the whole 1.1.1 ZIP into a new folder and launch **RachaelsTimeclock.exe** under the same Windows account. Keep the DLLs and data folder next to the executable.
 4. Check Home, History and your previously saved reports. If first-time setup appears unexpectedly, or records appear missing, stop and keep both the data and backup intact. A routine update needs no restore. Restoring replaces current records.
 
 ## Get started
@@ -68,9 +68,15 @@ To restore the old view, use **Settings → Reporting preferences → Original t
 
 **Other formats** offers supporting reports and the older workbook. Supporting reports can include internal notes. The extra-tab workbook can include trip notes if you opt in. Check all labels, notes and comments before sharing. Keep the separate **Private correction report** private.
 
+## Export a detailed work breakdown
+
+In **Reports**, check the same dates you would use for a timesheet. Tap **Export Detailed Breakdown** to preview and archive a separate one-sheet Excel file. Each line shows the date, activity, time counted and description. Overnight sessions split at midnight. A zero beside an included activity means its time is already counted elsewhere. Mileage stays on the regular timesheet.
+
+**Check your work and clock notes before sharing.** Use **Save a Copy** or **Email or Share Breakdown**. Resolve open timers or entries needing review and export again if you see Draft. Open a previous copy by choosing **Detailed Work Breakdown** under **Saved reports** or **Reports from other periods**. A breakdown never submits or reopens the timesheet.
+
 ## Back up and restore
 
-The previous historical review adjustment is never repeated by 1.1.0. A pre-update backup shown for an earlier upgrade is a historical copy. Create a fresh backup before replacing any records.
+The previous historical review adjustment is never repeated. Version 1.1.1 includes saved breakdowns in backups and accepts older personal backups. Keep a separate pre-update copy and avoid opening upgraded records with an older app. A pre-update backup shown for an earlier upgrade is a historical copy. Create a fresh backup before replacing any records.
 
 1. Open **Settings → Backup and restore → Create backup**.
 2. Save the file somewhere you can access if your phone is lost. Backups are unencrypted and can contain private notes and reports.

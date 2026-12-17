@@ -4,7 +4,13 @@ An offline Flutter app for recording personal work time and business mileage, pl
 
 The local `release/` folder holds the built packages. GitHub Release attachments are uploaded separately. Use these packages to update an existing installation of Rachael’s Timeclock.
 
-## Updating to 1.1.0
+## Detailed Work Breakdown preview · 1.1.1 build 16
+
+**Reports → Export Detailed Breakdown** saves a separate workbook for the dates already shown. Each entry lists its credited time and description. Check the work notes before sharing. Previously generated copies appear under Saved reports. The approved regular timesheet, its revision numbering and submission status are independent.
+
+The local candidate packages and sample are under `release/1.1.1-preview/` for review. See the [user guide](docs/USER_GUIDE.md) and [storage notes](docs/DATABASE.md) before installing. Use a private backup from each device. This preview adds a new archive table. Avoid opening upgraded data with an older app.
+
+## Released version 1.1.0
 
 Use the personal Rachael’s Timeclock packages. Create a separate private backup on each device first. Update Android in place or extract the Windows application into a new folder under the same account. Keep existing storage intact. [See the upgrade and payroll guide](docs/USER_GUIDE.md) before installing.
 
@@ -38,7 +44,7 @@ flutter build windows --release
 
 The Windows build uses the Visual Studio Desktop development with C++ workload. The portable archive bundles the output from `build/windows/x64/runner/Release` and the Visual C++ runtime DLLs.
 
-For the Windows SQLite tests, put a compatible x64 `sqlite3.dll` directory on `PATH` before `flutter test`. The verification machine used the bundled SQLite DLL in `C:\Python314\DLLs`. After the Flutter tests generate fictional samples, use `python -m pip install openpyxl` then run `python tool/verify_workbooks.py` and `python tool/verify_payroll.py` to independently check them. Sample outputs are written under `build/qa/`.
+For the Windows SQLite tests, put a compatible x64 `sqlite3.dll` directory on `PATH` before `flutter test`. The verification machine used the bundled SQLite DLL in `C:\Python314\DLLs`. After the Flutter tests generate fictional samples, use `python -m pip install openpyxl` then run `python tool/verify_workbooks.py`, `python tool/verify_payroll.py` and `python tool/verify_breakdown.py` to independently check them. Sample outputs are written under `build/qa/`.
 
 For a stable Android update line, use the same signing certificate and application ID. Create `android/timeclock-signing.properties` locally with these four keys. Use an absolute path with forward slashes for `storeFile`.
 
